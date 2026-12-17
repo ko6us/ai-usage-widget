@@ -158,7 +158,8 @@ for(const [name,title,color,left] of columns){
       if(!row)continue;
       const [lab,w]=row,y=CY-14+i*13,v=Math.round(pct(w));
       text(cx-20,y+3,lab,7.5,'#a6b2ad',false,19,11,'right');
-      text(cx+1,y,String(v),11,stale?'#a4afa9':v<=20?WARN:'#f1f5f3',true,24,14,'left',true);
+      // 100% (unused) shows as '-'.
+      text(cx+1,y,v>=100?'-':String(v),11,stale?'#a4afa9':v<=20?WARN:'#f1f5f3',true,24,14,'left',true);
     }
     // Reset lines, each with a dot in its ring's colour.
     for(const [i,row] of rows.entries()){

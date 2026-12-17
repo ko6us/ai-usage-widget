@@ -47,6 +47,8 @@ for(const file of ['AI Usage.js','AI Usage Circle.js']){
       assert.ok(!t.some(x=>String(x.t).includes('週')));
       assert.ok(right.some(x=>x.t==='30'));assert.ok(right.some(x=>x.t==='70'));
       assert.ok(right.some(x=>x.t==='1W リセット時刻なし'));
+      // Codex 5h is 100% remaining and shows as '-'.
+      assert.ok(t.some(x=>x.t==='-'));assert.ok(!t.some(x=>x.t==='100'));
     }else{
       assert.ok(right.some(x=>x.t==='5時間'));assert.ok(right.some(x=>x.t==='週間'));
       // 5時間 is drawn before 週間.
