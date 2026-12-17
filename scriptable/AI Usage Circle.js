@@ -118,7 +118,7 @@ const G=threeCols
   ?{colW:100,title:14,dividers:[115.5,227.5]}
   :{colW:146,title:17,dividers:[168.5]};
 // Nested rings: outer = weekly (1W), inner = 5 hours.
-const OUTER={r:31,stroke:5},INNER={r:23,stroke:5},CY=76,WARN='#e88a76';
+const OUTER={r:37,stroke:6},INNER={r:28,stroke:6},CY=73,WARN='#e88a76';
 function lighten(hex,amount){
   const n=parseInt(hex.slice(1),16),c=[n>>16,(n>>8)&255,n&255].map(v=>Math.round(v+(255-v)*amount));
   return '#'+c.map(v=>v.toString(16).padStart(2,'0')).join('');
@@ -153,15 +153,15 @@ for(const [name,title,color,left] of columns){
     // Centre: two lines, label right-aligned to the middle, value to its right.
     for(const [i,row] of rows.entries()){
       if(!row)continue;
-      const [lab,w]=row,y=CY-14+i*13,v=Math.round(pct(w));
-      text(cx-20,y+3,lab,7.5,'#a6b2ad',false,19,11,'right');
+      const [lab,w]=row,y=CY-16+i*15,v=Math.round(pct(w));
+      text(cx-23,y+4,lab,8.5,'#a6b2ad',false,22,12,'right');
       // 100% (unused) shows as '-'.
-      text(cx+1,y,v>=100?'-':String(v),11,stale?'#a4afa9':v<=20?WARN:'#f1f5f3',true,24,14,'left',true);
+      text(cx+1,y,v>=100?'-':String(v),13,stale?'#a4afa9':v<=20?WARN:'#f1f5f3',true,28,16,'left',true);
     }
     // Reset lines, each with a dot in its ring's colour.
     for(const [i,row] of rows.entries()){
       if(!row)continue;
-      const [lab,w,c]=row,y=112+i*12;
+      const [lab,w,c]=row,y=116+i*11;
       canvas.setFillColor(new Color(c));canvas.fillEllipse(new Rect(left+1,y+4,4,4));
       text(left+8,y,`${lab} ${reset(w.resetsAt)}`,8,'#a6b2ad',false,G.colW-8,12);
     }
@@ -169,7 +169,7 @@ for(const [name,title,color,left] of columns){
   if(service?.fetchedAt){
     const date=new Date(service.fetchedAt*1000);
     const hh=String(date.getHours()).padStart(2,'0'),mm=String(date.getMinutes()).padStart(2,'0');
-    text(left,141,`${stale?'停止 · ':''}取得 ${hh}:${mm}`,8.5,stale?'#e8bd76':'#92a299',false,G.colW,14);
+    text(left,142,`${stale?'停止 · ':''}取得 ${hh}:${mm}`,8.5,stale?'#e8bd76':'#92a299',false,G.colW,14);
   }
 }
 widget.backgroundImage=canvas.getImage();
