@@ -29,6 +29,13 @@ test('invalid percent is rejected without overwriting latest',async()=>{
   assert.equal((await worker.fetch(request('PUT',keyW,input),env)).status,400);
   assert.equal(store.get('latest'),before);
 });
+test('optional antigravity service is stored and still not required',async()=>{
+  const input=sample();input.services.antigravity={status:'ok',fetchedAt:1,windows:[{id:'gemini:5時間',label:'Gemini 5時間',usedPercent:30,resetsAt:null}],token:'secret'};
+  assert.equal((await worker.fetch(request('PUT',keyW,input),env)).status,200);
+  const body=await (await worker.fetch(request('GET',keyR),env)).text();
+  assert.ok(!body.includes('secret'));assert.equal(JSON.parse(body).services.antigravity.windows[0].usedPercent,30);
+  assert.equal((await worker.fetch(request('PUT',keyW,sample()),env)).status,200);
+});
 test('oversized body is rejected',async()=>{
   assert.equal((await worker.fetch(request('PUT',keyW,{padding:'x'.repeat(20000)}),env)).status,413);
 });

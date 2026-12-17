@@ -90,35 +90,58 @@ function pill(x,y,width,height,color){
   canvas.fillEllipse(new Rect(x,y,2*r,height));
   canvas.fillEllipse(new Rect(x+width-2*r,y,2*r,height));
 }
-canvas.setFillColor(new Color('#33413b'));canvas.fillRect(new Rect(168.5,14,0.5,129));
-for(const [name,title,color,left] of [['codex','Codex','#78c6e0',11],['claude','Claude','#db9878',180]]){
-  text(left,10,title,17,color,true);
-  text(left+116,15,'残り',9,'#a6b2ad',false,30,15,true);
+// Antigravity: show this model group's windows (e.g. 'Gemini'). Change to taste.
+const AGY_GROUP='Gemini';
+function windowsFor(name,service){
+  let list=(service?.windows||[]).filter(w=>w.id!=='iguana_necktie');
+  if(name==='antigravity'){
+    const prefix=AGY_GROUP.toLowerCase();
+    const mine=list.filter(w=>w.label.toLowerCase().startsWith(prefix));
+    if(mine.length)list=mine.map(w=>({...w,label:w.label.slice(AGY_GROUP.length).trim()||w.label}));
+    list=[...list].sort((a,b)=>(a.label.includes('週')?1:0)-(b.label.includes('週')?1:0));
+  }
+  return list;
+}
+// Two columns as before; a third column appears once Antigravity data exists.
+const threeCols=!!data?.services?.antigravity;
+const columns=threeCols
+  ?[['codex','Codex','#78c6e0',9],['claude','Claude','#db9878',121],['antigravity','Antigravity','#9fd38a',233]]
+  :[['codex','Codex','#78c6e0',11],['claude','Claude','#db9878',180]];
+const G=threeCols
+  ?{colW:100,step:52,title:14,label:9,cell:46,big:22,big3:18,pct:11,numY:56,numH:30,pctY:66,reset:8,dividers:[115.5,227.5]}
+  :{colW:146,step:77,title:17,label:10,cell:69,big:34,big3:30,pct:14,numY:52,numH:43,pctY:68,reset:8.5,dividers:[168.5]};
+canvas.setFillColor(new Color('#33413b'));
+for(const d of G.dividers)canvas.fillRect(new Rect(d,14,0.5,129));
+for(const [name,title,color,left] of columns){
+  // Long titles (Antigravity) take the full width; '残り' is shown where it fits.
+  const roomy=title.length*G.title*0.6<=G.colW-30;
+  text(left,10,title,G.title,color,true,roomy?G.colW-28:G.colW,22);
+  if(roomy)text(left+G.colW-30,15,'残り',9,'#a6b2ad',false,30,15,true);
   const service=data?.services?.[name];
-  const visibleWindows=(service?.windows||[]).filter(w=>w.id!=='iguana_necktie');
+  const visibleWindows=windowsFor(name,service);
   const stale=offline || service?.status!=='ok' || !service?.fetchedAt || now-service.fetchedAt>1200;
   if(!visibleWindows.length){
-    text(left,52,'—',34,'#cdd6d2',true,146,43);
-    text(left,105,errorLabel || (service?.errorCode==='auth_required'?'ログイン待ち':'取得待ち'),10,'#a6b2ad',false,146,28);
+    text(left,52,'—',34,'#cdd6d2',true,G.colW,43);
+    text(left,105,errorLabel || (service?.errorCode==='auth_required'?'ログイン待ち':service?.errorCode==='not_installed'?'CLI未導入':'取得待ち'),10,'#a6b2ad',false,G.colW,28);
   }else{
     for(const [index,win] of visibleWindows.slice(0,2).entries()){
-      const x=left+index*77;
-      text(x,37,win.label,10,'#a6b2ad',false,74,16);
+      const x=left+index*G.step;
+      text(x,37,win.label,G.label,'#a6b2ad',false,G.step-3,16);
       const remaining=Math.max(0,Math.min(100,100-win.usedPercent));
       const digits=String(Math.round(remaining));
-      // Three digits plus '%' must still fit a 69 pt metric cell.
-      const numberSize=digits.length===3?30:34;
+      // Three digits plus '%' must still fit the metric cell.
+      const numberSize=digits.length===3?G.big3:G.big;
       const numberWidth=digits.length*numberSize*0.61;
-      text(x,52,digits,numberSize,stale?'#a4afa9':'#f1f5f3',true,numberWidth+2,43,false,true);
-      text(x+numberWidth+1,68,'%',14,stale?'#a4afa9':'#dce5e2',true,15,21);
-      pill(x,95,69,4,'#34403d');pill(x,95,69*remaining/100,4,color);
-      text(x,105,reset(win.resetsAt),8.5,'#a6b2ad',false,74,25);
+      text(x,G.numY,digits,numberSize,stale?'#a4afa9':'#f1f5f3',true,numberWidth+2,G.numH,false,true);
+      text(x+numberWidth+1,G.pctY,'%',G.pct,stale?'#a4afa9':'#dce5e2',true,15,21);
+      pill(x,95,G.cell,4,'#34403d');pill(x,95,G.cell*remaining/100,4,color);
+      text(x,105,reset(win.resetsAt),G.reset,'#a6b2ad',false,G.step-2,25);
     }
   }
   if(service?.fetchedAt){
     const date=new Date(service.fetchedAt*1000);
     const hh=String(date.getHours()).padStart(2,'0'),mm=String(date.getMinutes()).padStart(2,'0');
-    text(left,141,`${stale?'更新停止 · ':''}取得 ${hh}:${mm}`,8.5,stale?'#e8bd76':'#92a299',false,146,14);
+    text(left,141,`${stale?'停止 · ':''}取得 ${hh}:${mm}`,8.5,stale?'#e8bd76':'#92a299',false,G.colW,14);
   }
 }
 widget.backgroundImage=canvas.getImage();

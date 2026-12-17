@@ -114,6 +114,26 @@ systemctl --user enable --now ai-usage-widget.timer
 systemctl --user disable --now ai-usage-widget.timer
 ```
 
+### Antigravity（任意）
+
+公式CLIの読み取り専用サブコマンド`agy usage --json`（v1.5.22以降）で残量を取得します。プロンプトは送りません。
+Googleアカウントでのサインインが必要です（Gemini APIキーでのサインインでは使えません）。
+
+1. ラズパイにAntigravity CLIを入れ、Googleアカウントでサインインします。
+2. `config.json`に`"antigravity": true`と`agyCommand`（`agy`の絶対パス）を追加します。`antigravityGroups`で取得するモデルグループを絞れます（既定例は`["Gemini"]`）。
+3. 解析結果を確認します。表示されるのはラベルと残り％だけです。
+
+```sh
+python3 collector.py --check-antigravity
+```
+
+`agy usage --json`の項目名は公式に文書化されていないため、`collector.py`は代表的な項目名を広く探して読み取ります。
+`invalid_response`になる場合は、`agy usage --json`の出力に合わせて`antigravity_windows()`のキー一覧を足してください。
+
+Antigravityのデータが届くと、ウィジェットは自動で3列（Codex・Claude・Antigravity）に切り替わります。
+表示するモデルグループは、Scriptable側の`AGY_GROUP`（既定`Gemini`）で選びます。
+旧Workerは`antigravity`の項目を保存せずに捨てるため、`prepare-local.py`を再実行してWorkerを先に再デプロイしてください。
+
 ## iPhoneへの導入
 
 1. Scriptableに`scriptable/AI Usage.js`を追加します。別の配信先を使う場合は先頭の`ENDPOINT`を変更します。
@@ -134,6 +154,7 @@ Node.js 20以上で、外部通信・秘密情報を使わずにテストでき�
 
 ```sh
 npm test
+python3 -m unittest discover tests
 ```
 
 ## 動作上の制約

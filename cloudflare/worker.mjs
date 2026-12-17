@@ -14,9 +14,10 @@ async function authorized(req, expected) {
 function sanitize(input) {
   if (input?.schemaVersion !== 1 || !input.services) throw Error('schema');
   const services = {};
-  for (const name of ['codex','claude']) {
+  for (const name of ['codex','claude','antigravity']) {
     const s=input.services[name];
-    if (!s || !['ok','error','unconfigured'].includes(s.status)) throw Error('status');
+    if (name==='antigravity' && s===undefined) continue; // optional service
+    if (!s ||!['ok','error','unconfigured'].includes(s.status)) throw Error('status');
     if (s.fetchedAt !== null && (!Number.isInteger(s.fetchedAt) || s.fetchedAt<0 || s.fetchedAt>Date.now()/1000+300)) throw Error('time');
     if (!Array.isArray(s.windows) || s.windows.length>12) throw Error('windows');
     const windows=s.windows.map(w=>{

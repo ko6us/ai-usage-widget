@@ -155,12 +155,108 @@ def claude_usage(config):
     if not windows: raise Failure('invalid_response')
     return windows
 
+AGY_GROUP_KEYS=('modelGroup','model_group','groupName','group_name','group','displayName','display_name','name','model')
+AGY_WINDOW_KEYS=('limitName','limit_name','window','windowName','window_name','period','limitType','limit_type','type','limit')
+AGY_REMAINING_PCT=('remainingPercent','remaining_percent','percentRemaining','percent_remaining','remainingPercentage','remaining_percentage')
+AGY_REMAINING_FRACTION=('remainingFraction','remaining_fraction','fractionRemaining','fraction_remaining')
+AGY_USED_PCT=('usedPercent','used_percent','usagePercent','usage_percent','percentUsed','percent_used')
+AGY_RESET_KEYS=('resetsAt','resets_at','resetAt','reset_at','resetTime','reset_time','nextResetAt','next_reset_at')
+
+def _first(d,keys):
+    for k in keys:
+        if d.get(k) not in (None,''): return d[k]
+    return None
+
+def _number(value):
+    if isinstance(value,bool): return None
+    if isinstance(value,(int,float)): return float(value)
+    if isinstance(value,str):
+        try: return float(value.strip().rstrip('%'))
+        except ValueError: return None
+    return None
+
+def _window_label(raw,minutes):
+    if minutes==300: return '5時間'
+    if minutes==10080: return '週間'
+    text=str(raw or '').lower()
+    if 'week' in text or '7d' in text or '週' in text: return '週間'
+    if '5h' in text or '5-hour' in text or 'five' in text or 'hour' in text or '時間' in text: return '5時間'
+    return raw[:20] if isinstance(raw,str) and raw.strip() else None
+
+def antigravity_windows(document,groups=None):
+    """Tolerant parser: `agy usage --json` field names are not documented and may change."""
+    found=[]
+    def walk(node,inherited_group):
+        if isinstance(node,list):
+            for item in node: walk(item,inherited_group)
+            return
+        if not isinstance(node,dict): return
+        group=_first(node,AGY_GROUP_KEYS)
+        group=group if isinstance(group,str) else inherited_group
+        used=None
+        pct=_number(_first(node,AGY_REMAINING_PCT))
+        frac=_number(_first(node,AGY_REMAINING_FRACTION))
+        usedpct=_number(_first(node,AGY_USED_PCT))
+        if pct is not None: used=100-pct
+        elif frac is not None: used=100-frac*100
+        elif usedpct is not None: used=usedpct
+        else:
+            remaining=_number(node.get('remaining'))
+            total=_number(_first(node,('total','max','quota','limitValue','limit_value')))
+            if remaining is not None and total: used=100-remaining/total*100
+            elif isinstance(node.get('remaining'),str) and node['remaining'].strip().endswith('%'): used=100-remaining
+        if used is not None:
+            minutes=_number(_first(node,('windowDurationMins','window_minutes','windowMinutes')))
+            window=_window_label(_first(node,AGY_WINDOW_KEYS),minutes)
+            if group and window:
+                reset=_first(node,AGY_RESET_KEYS)
+                try: reset=epoch(reset)
+                except (ValueError,TypeError,AttributeError): reset=None
+                found.append({'group':group,'window':window,'usedPercent':max(0.0,min(100.0,round(used,1))),'resetsAt':reset})
+        for value in node.values():
+            if isinstance(value,(dict,list)): walk(value,group)
+    walk(document,None)
+    windows,seen=[],set()
+    wanted=[g.lower() for g in (groups or [])]
+    for f in found:
+        if wanted and not any(w in f['group'].lower() for w in wanted): continue
+        ident=(f['group']+':'+f['window']).lower().replace(' ','-')[:80]
+        if ident in seen: continue
+        seen.add(ident)
+        windows.append({'id':ident,'label':(f['group']+' '+f['window'])[:80],'usedPercent':f['usedPercent'],'resetsAt':f['resetsAt']})
+    return windows[:12]
+
+def antigravity_usage(config):
+    command=config.get('agyCommand') or shutil.which('agy')
+    if not command: raise Failure('not_installed')
+    # Official read-only subcommand (CLI v1.5.22+). Never sends a prompt.
+    try:
+        result=subprocess.run([command,'usage','--json'],stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=40)
+    except subprocess.TimeoutExpired: raise Failure('timeout')
+    except OSError: raise Failure('not_installed')
+    if result.returncode!=0:
+        hint=(result.stdout+result.stderr).lower()
+        raise Failure('auth_required' if ('login' in hint or 'sign in' in hint or 'auth' in hint) else 'unavailable')
+    try: document=json.loads(result.stdout)
+    except ValueError: raise Failure('invalid_response')
+    windows=antigravity_windows(document,config.get('antigravityGroups'))
+    if not windows: raise Failure('invalid_response')
+    return windows
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--dry-run',action='store_true',help='Collect locally without uploading')
     parser.add_argument('--force',action='store_true',help='Retry immediately after manual re-authentication')
     parser.add_argument('--refresh-claude',action='store_true',help='Verify dedicated Claude token refresh without inference')
+    parser.add_argument('--check-antigravity',action='store_true',help='Print parsed Antigravity windows (labels and percents only) and exit')
     args=parser.parse_args()
+    if args.check_antigravity:
+        try:
+            for w in antigravity_usage(load(BASE/'config.json',{})):
+                print(f"{w['label']}: 残り{100-w['usedPercent']:.0f}% resetsAt={w['resetsAt']}")
+        except Failure as exc:
+            print('Antigravity: '+exc.code); raise SystemExit(1)
+        return
     os.umask(0o077)
     STATE.mkdir(parents=True,exist_ok=True)
     lock=(STATE/'collector.lock').open('w')
@@ -172,7 +268,10 @@ def main():
     retries=load(STATE/'retry.json',{})
     services={}
     now=int(time.time())
-    for name,collect in [('codex',codex_usage),('claude',claude_usage)]:
+    collectors=[('codex',codex_usage),('claude',claude_usage)]
+    # Antigravity is opt-in so existing installs keep working unchanged.
+    if config.get('antigravity'): collectors.append(('antigravity',antigravity_usage))
+    for name,collect in collectors:
         old=previous['services'].get(name,{'fetchedAt':None,'windows':[]})
         if not args.force and retries.get(name,{}).get('nextAt',0)>now:
             services[name]=old

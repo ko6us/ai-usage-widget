@@ -82,8 +82,7 @@ function text(x,y,value,size,color='#dce5e2',bold=false,width=146,height=22,alig
   else if(align==='right')canvas.setTextAlignedRight();else canvas.setTextAlignedLeft();
   canvas.drawTextInRect(String(value),new Rect(x,y,width,height));
 }
-function ring(cx,cy,remaining,color){
-  const radius=27,stroke=4;
+function ring(cx,cy,remaining,color,radius=27,stroke=4){
   canvas.setFillColor(new Color('#34403d'));
   canvas.fillEllipse(new Rect(cx-radius-stroke/2,cy-radius-stroke/2,2*radius+stroke,2*radius+stroke));
   canvas.setFillColor(new Color('#141c1b'));
@@ -98,31 +97,54 @@ function ring(cx,cy,remaining,color){
     canvas.fillEllipse(new Rect(cx+radius*Math.cos(angle)-stroke/2,cy+radius*Math.sin(angle)-stroke/2,stroke,stroke));
   }
 }
-canvas.setFillColor(new Color('#33413b'));canvas.fillRect(new Rect(168.5,14,0.5,129));
-for(const [name,title,color,left] of [['codex','Codex','#78c6e0',11],['claude','Claude','#db9878',180]]){
-  text(left,9,title,17,color,true);
-  text(left+116,14,'残り',9,'#a6b2ad',false,30,15,'right');
+// Antigravity: show this model group's windows (e.g. 'Gemini'). Change to taste.
+const AGY_GROUP='Gemini';
+function windowsFor(name,service){
+  let list=(service?.windows||[]).filter(w=>w.id!=='iguana_necktie');
+  if(name==='antigravity'){
+    const prefix=AGY_GROUP.toLowerCase();
+    const mine=list.filter(w=>w.label.toLowerCase().startsWith(prefix));
+    if(mine.length)list=mine.map(w=>({...w,label:w.label.slice(AGY_GROUP.length).trim()||w.label}));
+    list=[...list].sort((a,b)=>(a.label.includes('週')?1:0)-(b.label.includes('週')?1:0));
+  }
+  return list;
+}
+// Two columns as before; a third column appears once Antigravity data exists.
+const threeCols=!!data?.services?.antigravity;
+const columns=threeCols
+  ?[['codex','Codex','#78c6e0',9],['claude','Claude','#db9878',121],['antigravity','Antigravity','#9fd38a',233]]
+  :[['codex','Codex','#78c6e0',11],['claude','Claude','#db9878',180]];
+const G=threeCols
+  ?{colW:100,step:52,title:14,label:9,cellW:50,r:19,stroke:3.5,cy:78,v:15,v4:13,vY:69,vH:20,reset:8,dividers:[115.5,227.5]}
+  :{colW:146,step:77,title:17,label:10,cellW:68,r:27,stroke:4,cy:81,v:22,v4:19,vY:68,vH:29,reset:8.5,dividers:[168.5]};
+canvas.setFillColor(new Color('#33413b'));
+for(const d of G.dividers)canvas.fillRect(new Rect(d,14,0.5,129));
+for(const [name,title,color,left] of columns){
+  // Long titles (Antigravity) take the full width; '残り' is shown where it fits.
+  const roomy=title.length*G.title*0.6<=G.colW-30;
+  text(left,9,title,G.title,color,true,roomy?G.colW-28:G.colW,22);
+  if(roomy)text(left+G.colW-30,14,'残り',9,'#a6b2ad',false,30,15,'right');
   const service=data?.services?.[name];
-  const visibleWindows=(service?.windows||[]).filter(w=>w.id!=='iguana_necktie');
+  const visibleWindows=windowsFor(name,service);
   const stale=offline || service?.status!=='ok' || !service?.fetchedAt || now-service.fetchedAt>1200;
   if(!visibleWindows.length){
-    text(left,57,'—',34,'#cdd6d2',true,146,43);
-    text(left,111,errorLabel || (service?.errorCode==='auth_required'?'ログイン待ち':'取得待ち'),10,'#a6b2ad',false,146,28);
+    text(left,57,'—',34,'#cdd6d2',true,G.colW,43);
+    text(left,111,errorLabel || (service?.errorCode==='auth_required'?'ログイン待ち':service?.errorCode==='not_installed'?'CLI未導入':'取得待ち'),10,'#a6b2ad',false,G.colW,28);
   }else{
     for(const [index,win] of visibleWindows.slice(0,2).entries()){
-      const x=left+index*77,cx=x+34;
-      text(x,34,win.label,10,'#a6b2ad',false,68,16,'center');
+      const x=left+index*G.step,cx=x+G.cellW/2;
+      text(x,34,win.label,G.label,'#a6b2ad',false,G.cellW,16,'center');
       const remaining=Math.max(0,Math.min(100,100-win.usedPercent));
-      ring(cx,81,remaining,stale?'#687b73':color);
+      ring(cx,G.cy,remaining,stale?'#687b73':color,G.r,G.stroke);
       const value=String(Math.round(remaining))+'%';
-      text(x+6,68,value,value.length===4?19:22,stale?'#a4afa9':'#f1f5f3',true,56,29,'center',true);
-      text(x-3,115,reset(win.resetsAt),8.5,'#a6b2ad',false,74,25,'center');
+      text(cx-G.r,G.vY,value,value.length===4?G.v4:G.v,stale?'#a4afa9':'#f1f5f3',true,2*G.r,G.vH,'center',true);
+      text(x-2,112,reset(win.resetsAt),G.reset,'#a6b2ad',false,G.cellW+4,25,'center');
     }
   }
   if(service?.fetchedAt){
     const date=new Date(service.fetchedAt*1000);
     const hh=String(date.getHours()).padStart(2,'0'),mm=String(date.getMinutes()).padStart(2,'0');
-    text(left,141,`${stale?'更新停止 · ':''}取得 ${hh}:${mm}`,8.5,stale?'#e8bd76':'#92a299',false,146,14);
+    text(left,141,`${stale?'停止 · ':''}取得 ${hh}:${mm}`,8.5,stale?'#e8bd76':'#92a299',false,G.colW,14);
   }
 }
 widget.backgroundImage=canvas.getImage();
