@@ -134,10 +134,7 @@ const pct=w=>Math.max(0,Math.min(100,100-w.usedPercent));
 canvas.setFillColor(new Color('#33413b'));
 for(const d of G.dividers)canvas.fillRect(new Rect(d,14,0.5,129));
 for(const [name,title,color,left] of columns){
-  // Long titles (Antigravity) take the full width; '残り' is shown where it fits.
-  const roomy=title.length*G.title*0.6<=G.colW-30;
-  text(left,9,title,G.title,color,true,roomy?G.colW-28:G.colW,22);
-  if(roomy)text(left+G.colW-30,14,'残り',9,'#a6b2ad',false,30,15,'right');
+  text(left,9,title,G.title,color,true,G.colW,22);
   const service=data?.services?.[name];
   const {five,weekly}=pickWindows(windowsFor(name,service));
   const stale=offline || service?.status!=='ok' || !service?.fetchedAt || now-service.fetchedAt>1200;
