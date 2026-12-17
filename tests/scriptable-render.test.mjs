@@ -21,14 +21,14 @@ async function render(file,withAgy,viaLoader=false){
   const Font={boldMonospacedSystemFont:()=>0,boldSystemFont:()=>0,systemFont:()=>0};
   class ListWidget{setPadding(){}presentMedium(){}}
   class Request{constructor(url){this.url=url}async loadString(){fetched.push(this.url);this.response={statusCode:200};
-    if(this.url.startsWith('https://raw.githubusercontent.com/'))return this.url.endsWith(encodeURIComponent(file))?widgetSource:'404';
+    if(this.url.startsWith('https://raw.githubusercontent.com/'))return this.url.split('?')[0].endsWith(encodeURIComponent(file))?widgetSource:'404';
     return JSON.stringify(payload(withAgy));}}
   const fm={documentsDirectory:()=>'',joinPath:()=>'',writeString:()=>{},fileExists:()=>false};
   const run=new AsyncFunction('config','Keychain','FileManager','Request','Alert','Script','DrawContext','Color','Rect','Size','Font','ListWidget',source);
   // Real Scriptable APIs are globals, which code run by the loader also sees.
   Object.assign(globalThis,{config:{runsInWidget:true},Keychain:{contains:()=>true,get:()=>'r'.repeat(43)},FileManager:{local:()=>fm},Request,Alert:class{},Script:{complete(){},setWidget(){}},DrawContext,Color,Rect,Size,Font,ListWidget});
   await run({runsInWidget:true},{contains:()=>true,get:()=>'r'.repeat(43)},{local:()=>fm},Request,class{},{complete(){},setWidget(){}},DrawContext,Color,Rect,Size,Font,ListWidget);
-  if(viaLoader)assert.ok(fetched.some(u=>u.endsWith(encodeURIComponent(file))));
+  if(viaLoader)assert.ok(fetched.some(u=>u.split('?')[0].endsWith(encodeURIComponent(file))&&u.includes('?t=')));
   return texts;
 }
 for(const file of ['AI Usage.js','AI Usage Circle.js']){
