@@ -115,8 +115,22 @@ const columns=threeCols
   ?[['codex','Codex','#78c6e0',9],['claude','Claude','#db9878',121],['antigravity','Antigravity','#9fd38a',233]]
   :[['codex','Codex','#78c6e0',11],['claude','Claude','#db9878',180]];
 const G=threeCols
-  ?{colW:100,step:52,title:14,label:9,cellW:50,r:19,stroke:3.5,cy:78,v:15,v4:13,vY:69,vH:20,reset:8,dividers:[115.5,227.5]}
-  :{colW:146,step:77,title:17,label:10,cellW:68,r:27,stroke:4,cy:81,v:22,v4:19,vY:68,vH:29,reset:8.5,dividers:[168.5]};
+  ?{colW:100,title:14,dividers:[115.5,227.5]}
+  :{colW:146,title:17,dividers:[168.5]};
+// Nested rings: outer = weekly (1W), inner = 5 hours.
+const OUTER={r:31,stroke:5},INNER={r:23,stroke:5},CY=76,WARN='#e88a76';
+function lighten(hex,amount){
+  const n=parseInt(hex.slice(1),16),c=[n>>16,(n>>8)&255,n&255].map(v=>Math.round(v+(255-v)*amount));
+  return '#'+c.map(v=>v.toString(16).padStart(2,'0')).join('');
+}
+function isWeekly(w){return /週|week|seven_day|secondary/i.test(w.label+' '+w.id)}
+function isFiveHour(w){return /5時間|5h|five_hour|primary/i.test(w.label+' '+w.id)}
+function pickWindows(list){
+  const weekly=list.find(isWeekly)||null;
+  const five=list.find(w=>w!==weekly && isFiveHour(w))||list.find(w=>w!==weekly)||null;
+  return {five,weekly};
+}
+const pct=w=>Math.max(0,Math.min(100,100-w.usedPercent));
 canvas.setFillColor(new Color('#33413b'));
 for(const d of G.dividers)canvas.fillRect(new Rect(d,14,0.5,129));
 for(const [name,title,color,left] of columns){
@@ -125,20 +139,33 @@ for(const [name,title,color,left] of columns){
   text(left,9,title,G.title,color,true,roomy?G.colW-28:G.colW,22);
   if(roomy)text(left+G.colW-30,14,'残り',9,'#a6b2ad',false,30,15,'right');
   const service=data?.services?.[name];
-  const visibleWindows=windowsFor(name,service);
+  const {five,weekly}=pickWindows(windowsFor(name,service));
   const stale=offline || service?.status!=='ok' || !service?.fetchedAt || now-service.fetchedAt>1200;
-  if(!visibleWindows.length){
+  if(!five && !weekly){
     text(left,57,'—',34,'#cdd6d2',true,G.colW,43);
     text(left,111,errorLabel || (service?.errorCode==='auth_required'?'ログイン待ち':service?.errorCode==='not_installed'?'CLI未導入':'取得待ち'),10,'#a6b2ad',false,G.colW,28);
   }else{
-    for(const [index,win] of visibleWindows.slice(0,2).entries()){
-      const x=left+index*G.step,cx=x+G.cellW/2;
-      text(x,34,win.label,G.label,'#a6b2ad',false,G.cellW,16,'center');
-      const remaining=Math.max(0,Math.min(100,100-win.usedPercent));
-      ring(cx,G.cy,remaining,stale?'#687b73':color,G.r,G.stroke);
-      const value=String(Math.round(remaining))+'%';
-      text(cx-G.r,G.vY,value,value.length===4?G.v4:G.v,stale?'#a4afa9':'#f1f5f3',true,2*G.r,G.vH,'center',true);
-      text(x-2,112,reset(win.resetsAt),G.reset,'#a6b2ad',false,G.cellW+4,25,'center');
+    const cx=left+G.colW/2;
+    const tone=(w,base)=>stale?'#687b73':pct(w)<=20?WARN:base;
+    const rows=[];
+    // Outer first: each ring fills its own centre, so the inner ring is drawn on top.
+    if(weekly){ring(cx,CY,pct(weekly),tone(weekly,color),OUTER.r,OUTER.stroke);rows[1]=['1W',weekly,tone(weekly,color)];}
+    else ring(cx,CY,0,color,OUTER.r,OUTER.stroke);
+    if(five){const c=tone(five,lighten(color,0.35));ring(cx,CY,pct(five),c,INNER.r,INNER.stroke);rows[0]=['5h',five,c];}
+    else ring(cx,CY,0,color,INNER.r,INNER.stroke);
+    // Centre: two lines, label right-aligned to the middle, value to its right.
+    for(const [i,row] of rows.entries()){
+      if(!row)continue;
+      const [lab,w]=row,y=CY-14+i*13,v=Math.round(pct(w));
+      text(cx-20,y+3,lab,7.5,'#a6b2ad',false,19,11,'right');
+      text(cx+1,y,String(v),11,stale?'#a4afa9':v<=20?WARN:'#f1f5f3',true,24,14,'left',true);
+    }
+    // Reset lines, each with a dot in its ring's colour.
+    for(const [i,row] of rows.entries()){
+      if(!row)continue;
+      const [lab,w,c]=row,y=112+i*12;
+      canvas.setFillColor(new Color(c));canvas.fillEllipse(new Rect(left+1,y+4,4,4));
+      text(left+8,y,`${lab} ${reset(w.resetsAt)}`,8,'#a6b2ad',false,G.colW-8,12);
     }
   }
   if(service?.fetchedAt){

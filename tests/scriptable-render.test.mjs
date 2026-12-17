@@ -41,13 +41,21 @@ for(const file of ['AI Usage.js','AI Usage Circle.js']){
     const t=await render(file,true);
     const title=t.find(x=>x.t==='Antigravity');assert.ok(title);
     const right=t.filter(x=>x.x>=title.x);
-    assert.ok(right.some(x=>x.t==='5時間'));assert.ok(right.some(x=>x.t==='週間'));
-    // 5時間 is drawn before 週間 and the Claude/GPT group is not shown.
-    assert.ok(right.findIndex(x=>x.t==='5時間')<right.findIndex(x=>x.t==='週間'));
+    if(file==='AI Usage Circle.js'){
+      // Nested rings: centre shows 5h=70 and 1W=70 of Gemini Models, reset lines use 1W.
+      assert.ok(right.some(x=>x.t==='5h'));assert.ok(right.some(x=>x.t==='1W'));
+      assert.ok(!t.some(x=>String(x.t).includes('週')));
+      assert.ok(right.some(x=>x.t==='30'));assert.ok(right.some(x=>x.t==='70'));
+      assert.ok(right.some(x=>x.t==='1W リセット時刻なし'));
+    }else{
+      assert.ok(right.some(x=>x.t==='5時間'));assert.ok(right.some(x=>x.t==='週間'));
+      // 5時間 is drawn before 週間.
+      assert.ok(right.findIndex(x=>x.t==='5時間')<right.findIndex(x=>x.t==='週間'));
+    }
     assert.ok(!t.some(x=>String(x.t).includes('GPT')));
     assert.ok(!t.some(x=>String(x.t).startsWith('Models')));
     // resetsAt null still renders a reset line inside the column.
-    assert.ok(right.some(x=>x.t==='リセット時刻なし'));
+    assert.ok(right.some(x=>String(x.t).endsWith('リセット時刻なし')));
     for(const x of t)assert.ok(x.x>=0 && x.x+x.w<=338+0.5,`${x.t} overflows: ${x.x}+${x.w}`);
   });
 }
