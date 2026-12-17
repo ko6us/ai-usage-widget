@@ -161,6 +161,8 @@ AGY_REMAINING_PCT=('remainingPercent','remaining_percent','percentRemaining','pe
 AGY_REMAINING_FRACTION=('remainingFraction','remaining_fraction','fractionRemaining','fraction_remaining')
 AGY_USED_PCT=('usedPercent','used_percent','usagePercent','usage_percent','percentUsed','percent_used')
 AGY_RESET_KEYS=('resetsAt','resets_at','resetAt','reset_at','resetTime','reset_time','nextResetAt','next_reset_at')
+AGY_EXPLICIT_GROUP_KEYS=AGY_GROUP_KEYS[:5]
+AGY_QUOTA_KEYS=AGY_REMAINING_PCT+AGY_REMAINING_FRACTION+AGY_USED_PCT+('remaining',)
 
 def _first(d,keys):
     for k in keys:
@@ -192,6 +194,8 @@ def antigravity_windows(document,groups=None):
             return
         if not isinstance(node,dict): return
         group=_first(node,AGY_GROUP_KEYS)
+        # A quota bucket's own generic name ("Weekly Limit Remaining") is not a model group: keep the parent's.
+        if inherited_group and _first(node,AGY_EXPLICIT_GROUP_KEYS) is None and _first(node,AGY_QUOTA_KEYS) is not None: group=None
         group=group if isinstance(group,str) else inherited_group
         used=None
         pct=_number(_first(node,AGY_REMAINING_PCT))

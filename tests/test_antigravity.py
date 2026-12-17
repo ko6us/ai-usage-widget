@@ -39,6 +39,33 @@ class ParserTest(unittest.TestCase):
         self.assertEqual(w[0]['label'], 'Gemini Pro 週間')
         self.assertAlmostEqual(w[0]['usedPercent'], 25.0)
 
+    def test_agy_1_5_usage_command_shape(self):
+        # Shape of `agy usage --json` from CLI 1.5.32: buckets carry their own generic `name`.
+        doc = {'conversation_id': '', 'status': 'SUCCESS', 'response': '...', 'num_turns': 0,
+               'usage': {'input_tokens': 0, 'output_tokens': 0},
+               'command': {'name': 'usage', 'data': {'description': '...', 'groups': [
+                   {'name': 'Gemini Models', 'description': '...', 'buckets': [
+                       {'id': 'gemini-weekly', 'name': 'Weekly Limit Remaining', 'description': '...',
+                        'window': 'weekly', 'remaining_fraction': 0.78, 'reset_time': '2026-12-19T22:00:35Z'},
+                       {'id': 'gemini-5h', 'name': 'Five Hour Limit Remaining', 'window': '5h',
+                        'remaining_fraction': 1, 'reset_time': '2026-12-17T14:06:20Z'},
+                   ]},
+                   {'name': 'Claude and GPT models', 'description': '...', 'buckets': [
+                       {'id': '3p-weekly', 'name': 'Weekly Limit Remaining', 'window': 'weekly', 'remaining_fraction': 1},
+                       {'id': '3p-5h', 'name': 'Five Hour Limit Remaining', 'window': '5h', 'remaining_fraction': 0.25},
+                   ]},
+               ]}}}
+        w = collector.antigravity_windows(doc)
+        self.assertEqual([x['label'] for x in w], [
+            'Gemini Models 週間', 'Gemini Models 5時間',
+            'Claude and GPT models 週間', 'Claude and GPT models 5時間'])
+        self.assertAlmostEqual(w[0]['usedPercent'], 22.0)
+        self.assertIsInstance(w[0]['resetsAt'], int)
+        self.assertIsNone(w[2]['resetsAt'])
+        self.assertAlmostEqual(w[3]['usedPercent'], 75.0)
+        self.assertEqual(len({x['id'] for x in w}), 4)
+        self.assertEqual(len(collector.antigravity_windows(doc, ['gemini'])), 2)
+
     def test_count_without_total_is_ignored(self):
         self.assertEqual(collector.antigravity_windows({'group': 'Gemini', 'window': 'weekly', 'remaining': 12}), [])
 
