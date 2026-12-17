@@ -98,7 +98,7 @@ function ring(cx,cy,remaining,color,radius=27,stroke=4){
   }
 }
 // Antigravity: show this model group's windows (e.g. 'Gemini'). Change to taste.
-const AGY_GROUP='Gemini';
+const AGY_GROUP='Gemini Models';
 function windowsFor(name,service){
   let list=(service?.windows||[]).filter(w=>w.id!=='iguana_necktie');
   if(name==='antigravity'){

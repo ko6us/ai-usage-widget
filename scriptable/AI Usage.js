@@ -91,7 +91,7 @@ function pill(x,y,width,height,color){
   canvas.fillEllipse(new Rect(x+width-2*r,y,2*r,height));
 }
 // Antigravity: show this model group's windows (e.g. 'Gemini'). Change to taste.
-const AGY_GROUP='Gemini';
+const AGY_GROUP='Gemini Models';
 function windowsFor(name,service){
   let list=(service?.windows||[]).filter(w=>w.id!=='iguana_necktie');
   if(name==='antigravity'){
