@@ -11,21 +11,30 @@ const usage = {schemaVersion:1, services:{claude:{status:'ok', fetchedAt:NOW, wi
 const loader = readFileSync(new URL('../scriptable/AI Dashboard Loader.js', import.meta.url), 'utf8');
 const SAVED = 'ai-usage-loader-AI-Dashboard-js';
 
-async function run({replies, code = src, keys = ['ai-dashboard-reader', 'ai-usage-widget-reader'], files = {}, inWidget = true, family = 'large', height = 844, param = null}) {
+async function run({replies, code = src, keys = ['ai-dashboard-reader', 'ai-usage-widget-reader'], files = {}, inWidget = true, family = 'large', height = 844, param = null, page = null}) {
   const out = [], sent = [], waves = [], pages = [];
   const node = () => ({addText:t => { out.push(t); return {}; }, addStack:node, addSpacer(){}, addImage:i => { waves.push(i); return {}; }, layoutVertically(){}, centerAlignContent(){}, setPadding(){}, presentLarge:async () => {}});
-  class WebView { async loadHTML(h) { pages.push(h); } async present() {} }
-  class Request { constructor(u) { this.url = u; } async loadString() { sent.push(this); if (this.url.startsWith('https://raw.githubusercontent.com/')) { if (!replies.raw) throw Error('net'); this.response = {statusCode:replies.raw[0]}; return replies.raw[1]; } const r = replies[this.url.includes('usage') ? 'usage' : 'repos']; if (!r) throw Error('net'); this.response = {statusCode:r[0]}; return JSON.stringify(r[1]); } }
+  let close; const shut = new Promise(ok => { close = ok; });
+  // page: messages the full-screen page would send; answers are collected, then it is closed.
+  const answers = [], todo = [...(page || [])];
+  class WebView { async loadHTML(h) { pages.push(h); } present() { if (!todo.length) close(); return shut; }
+    evaluateJavaScript(code) {
+      if (code.includes('completion')) return todo.length ? Promise.resolve(JSON.stringify(todo.shift())) : new Promise(() => {});
+      answers.push(JSON.parse(code.match(/done\((.*)\); null$/)[1]));
+      if (!todo.length) close();
+      return Promise.resolve(null);
+    } }
+  class Request { constructor(u) { this.url = u; } async loadString() { sent.push(this); if (this.url.startsWith('https://raw.githubusercontent.com/')) { if (!replies.raw) throw Error('net'); this.response = {statusCode:replies.raw[0]}; return replies.raw[1]; } const r = this.method === 'PUT' ? replies.put : this.url.endsWith('/v1/notes') ? replies.notes : replies[this.url.includes('usage') ? 'usage' : 'repos']; if (!r) throw Error('net'); this.response = {statusCode:r[0]}; return JSON.stringify(r[1]); } }
   const g = {
     ListWidget:function () { return node(); }, WebView, args:{widgetParameter:param}, Request, Color:class {}, Alert:class {},
     Font:{boldSystemFont(){}, systemFont(){}}, Device:{screenSize:() => ({height})}, Size:class {}, Point:class { constructor(x, y) { this.x = x; this.y = y; } }, Path:class { p = []; move(a) { this.p.push(a); } addLine(a) { this.p.push(a); } },
     DrawContext:class { addPath(p) { this.path = p; } setStrokeColor(){} setLineWidth(){} strokePath(){} getImage() { return this.path.p; } }, URLScheme:{forRunningScript:() => 'x'}, Script:{setWidget(){}, complete(){}},
-    Keychain:{contains:k => keys.includes(k), get:k => k + '-value', set(){}, remove(){}}, config:{runsInWidget:inWidget, widgetFamily:family},
+    Keychain:{contains:k => keys.includes(k), get:k => k + '-value', set:k => { keys.push(k); }, remove:k => { keys.splice(keys.indexOf(k), 1); }}, config:{runsInWidget:inWidget, widgetFamily:family},
     FileManager:{local:() => ({documentsDirectory:() => '', joinPath:(a, b) => b, fileExists:p => p in files, readString:p => files[p], writeString:(p, v) => { files[p] = v; }})},
   };
   Object.assign(globalThis, g); // the loader runs the body in global scope, as Scriptable does
   await new AsyncFunction(code)();
-  return {out, sent, files, waves, pages};
+  return {out, sent, files, waves, pages, answers, keys};
 }
 const mixed = (high, other) => ({...repos(0), repos:[...Array.from({length:other}, (_, i) => repo(100 + i, 'none')), ...Array.from({length:high}, (_, i) => repo(i))]});
 const shown = out => out.filter(x => /^repo\d/.test(x));
@@ -93,7 +102,7 @@ test('tapping opens every repository; hostile text cannot leave its string', asy
   assert.equal(pages.length, 1);
   const json = pages[0].match(/const V=(.*);\n/)[1];
   assert.equal(JSON.parse(json).repos.length, 5);
-  assert.ok(!json.includes('<') && pages[0].split('</script>').length === 2);
+  assert.ok(!json.includes('<') && pages[0].split('<script>').length === 2 && pages[0].split('</script>').length === 2);
 });
 const feeds = {repos:[200, repos(1)], usage:[200, usage]};
 test('loader runs the body from GitHub, keeps a copy, and sends no key there', async () => {
@@ -147,4 +156,43 @@ test('waveform: not on urgent cards, small screens, or beside a lone warning', a
   assert.equal(await waves({height:667}), 0);
   assert.equal(await waves({height:667, family:'large'}), 4);
   assert.equal(await waves({replies:{repos:[500, {}], usage:[200, usage]}, files:{'ai-dashboard-cache.json':JSON.stringify(mixed(0, 4))}}), 0);
+});
+
+const day = n => { const d = new Date(Date.now() + n * 86400000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const note = (id, n = {}) => ({id, next:'', state:'go', waiting:'', until:null, memo:'', updatedAt:NOW, version:1, ...n});
+const noted = (notes, high = 4, other = 2) => { const d = mixed(high, other); d.repos.forEach(r => { r.id = 'me/' + r.name; }); return {repos:[200, d], usage:[200, usage], notes:[200, {schemaVersion:1, notes}]}; };
+test('next step replaces the latest work; waiting shows what for', async () => {
+  const {out} = await run({replies:noted([note('me/repo0', {next:'公開する'}), note('me/repo1', {state:'wait', waiting:'返事'}), note('me/repo2', {memo:'覚え書き'})])});
+  for (const x of ['→ 公開する', '待ち: 返事', '作業2']) assert.ok(out.includes(x), x);
+  assert.ok(!out.includes('作業0') && !out.includes('覚え書き'));
+});
+test('on hold or finished leaves the list but stays counted, and comes back on its date', async () => {
+  const held = [note('me/repo0', {state:'hold', until:day(1)}), note('me/repo1', {state:'done'}), note('me/repo2', {state:'hold', until:day(0)}), note('me/repo100', {state:'hold'})];
+  for (const family of ['medium', 'large']) {
+    const {out} = await run({replies:noted(held), family});
+    assert.deepEqual(shown(out), ['repo2', 'repo3', 'repo101']);
+    assert.ok(out.includes('● 要対応 2') && out.includes('保留・終了 3'));
+  }
+});
+test('notes failing never hides repositories; the last copy is used', async () => {
+  const first = await run({replies:noted([note('me/repo0', {state:'done'})])});
+  const later = {...noted([]), notes:[503, {}]};
+  assert.equal(shown((await run({replies:later})).out).length, 6);
+  assert.equal(shown((await run({replies:later, files:first.files})).out).length, 5);
+});
+test('saving from the page: key asked once, sent only as a header', async () => {
+  const msg = {key:'', note:{id:'me/repo0', next:'x', version:0}}, key = 'k'.repeat(43);
+  const {answers, sent, keys, pages} = await run({replies:{...noted([]), put:[200, {ok:true, note:note('me/repo0', {next:'x'})}]}, inWidget:false, page:[msg, {...msg, key:'short'}, {...msg, key}, msg]});
+  assert.deepEqual(answers.map(a => a.error || a.note.next), ['key', 'key', 'x', 'x']);
+  const puts = sent.filter(r => r.method === 'PUT');
+  assert.equal(puts.length, 2);
+  assert.ok(puts.every(r => r.headers.Authorization === 'Bearer ai-dashboard-note-value' && !r.body.includes(key)));
+  assert.ok(keys.includes('ai-dashboard-note') && !pages[0].includes('-value'));
+});
+test('saving from the page: wrong key is dropped, conflicts and failures are told apart', async () => {
+  const at = async put => run({replies:{...noted([]), put}, inWidget:false, keys:['ai-dashboard-reader', 'ai-usage-widget-reader', 'ai-dashboard-note'], page:[{key:'', note:{id:'me/repo0'}}]});
+  const wrong = await at([401, {}]);
+  assert.ok(wrong.answers[0].error === 'key' && !wrong.keys.includes('ai-dashboard-note'));
+  assert.equal((await at([409, {note:note('me/repo0', {next:'相手'})}])).answers[0].note.next, '相手');
+  for (const put of [[503, {}], null]) assert.equal((await at(put)).answers[0].error, 'other');
 });
