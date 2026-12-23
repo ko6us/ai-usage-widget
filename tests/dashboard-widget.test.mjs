@@ -100,6 +100,7 @@ test('tapping opens every repository; hostile text cannot leave its string', asy
   data.repos[0].summary = '</script><img src=x onerror=alert(1)>';
   const {pages} = await run({replies:{repos:[200, data], usage:[200, usage]}, inWidget:false});
   assert.equal(pages.length, 1);
+  assert.match(pages[0], /\.list\{display:grid;grid-template-columns:repeat\(auto-fill,minmax\(130px,1fr\)\)/); // two tiles across even at 320pt
   const json = pages[0].match(/const V=(.*);\n/)[1];
   assert.equal(JSON.parse(json).repos.length, 5);
   assert.ok(!json.includes('<') && pages[0].split('<script>').length === 2 && pages[0].split('</script>').length === 2);

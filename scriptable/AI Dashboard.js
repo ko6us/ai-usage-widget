@@ -291,17 +291,27 @@ function pageMain(V, noteInfo, movedSince) {
     s.append(p);
     return el('div', 'wave', s, el('span', 'sub', t ? t + '回' : '動きなし'));
   }
+  const who = r => { const n = el('span', 'sub'); if (r.ai) { n.textContent = r.ai[0]; n.style.color = r.ai[1]; } return n; };
+  // A tile holds what fits half the screen; tapping it opens everything.
   function card(r) {
-    const ai = el('span', 'sub'), n = r.note, info = noteInfo(n), moved = movedSince(n, r.activity, V.generatedAt);
-    if (r.ai) { ai.textContent = r.ai[0]; ai.style.color = r.ai[1]; }
-    const edit = el('button', 'edit', n && (n.next || n.memo || info.tag) ? 'メモを開く' : 'メモを書く');
-    edit.onclick = () => openSheet(r);
-    return el('div', 'card ' + (info.shelved ? 'away' : r.level),
-      el('div', 'top', el('div', 'name', el('span', 'mark', info.shelved ? '–' : {high:'●', mid:'▲', none:'●'}[r.level]), r.name), el('span', 'sub', r.ago)),
-      el('div', 'sub', r.owner || 'ローカルのみ'), n?.next ? el('div', 'next', '→ ' + n.next) : '', info.tag ? el('div', 'tag', info.tag) : '',
-      el('div', '', r.work || '作業の記録なし'), r.activity.length ? wave(r.activity) : '',
-      ...(r.reasons.length ? r.reasons : ['問題なし']).map(x => el('div', 'why', x)), moved ? el('div', 'sub', moved) : '',
-      el('div', 'foot', el('span', 'sub', r.facts), ai), r.id ? edit : '');
+    const n = r.note, info = noteInfo(n), moved = movedSince(n, r.activity, V.generatedAt);
+    const box = el('div', 'card ' + (info.shelved ? 'away' : r.level),
+      el('div', 'name two', el('span', 'mark', info.shelved ? '–' : {high:'●', mid:'▲', none:'●'}[r.level]), r.name),
+      n?.next ? el('div', 'next two', '→ ' + n.next) : el('div', 'work two', r.work || '作業の記録なし'), info.tag ? el('div', 'tag two', info.tag) : '',
+      el('div', 'gap'), r.activity.length ? wave(r.activity) : '', moved ? el('div', 'sub wrap', moved) : '',
+      el('div', 'why', r.short + (r.reasons.length > 1 ? ` ほか${r.reasons.length - 1}件` : '')),
+      el('div', 'foot', who(r), el('span', 'sub', r.ago)));
+    box.setAttribute('role', 'button'); box.tabIndex = 0;
+    box.onclick = () => openSheet(r);
+    box.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSheet(r); } };
+    return box;
+  }
+  function detail(r) {
+    const moved = movedSince(r.note, r.activity, V.generatedAt);
+    return el('div', 'detail ' + r.level, el('div', 'foot', el('span', 'sub', (r.owner || 'ローカルのみ') + ' · ' + r.ago), who(r)),
+      el('div', 'work', r.work || '作業の記録なし'), r.activity.length ? wave(r.activity) : '',
+      ...(r.reasons.length ? r.reasons : ['問題なし']).map(x => el('div', 'why', x)),
+      r.facts ? el('div', 'sub wrap', r.facts) : '', moved ? el('div', 'sub wrap', moved) : '');
   }
   function draw() {
     const here = V.repos.filter(r => !noteInfo(r.note).shelved), away = V.repos.filter(r => noteInfo(r.note).shelved);
@@ -345,23 +355,25 @@ function pageMain(V, noteInfo, movedSince) {
     pick.onchange = show; save.onclick = submit; over.onclick = () => { choose(false); submit(); };
     take.onclick = () => { r.note = base; fill(base); show(); choose(false); opened = JSON.stringify(values()); status.textContent = ''; draw(); };
     close.onclick = () => { if (unsaved() && !sure) { sure = true; status.textContent = '保存していません。もう一度「閉じる」を押すと、変更を捨てます'; } else leave(); };
-    sheet.replaceChildren(el('div', 'box', el('h2', '', r.name), field('次にやること', next), field('状態', pick), waitBox, untilBox, field('メモ', memo), keyBox,
+    // Without an id the PC has not sent one yet, so there is nothing to attach a note to.
+    if (!r.id) { save.hidden = true; sheet.replaceChildren(el('div', 'box', el('h2', '', r.name), detail(r), el('div', 'act', close))); }
+    else sheet.replaceChildren(el('div', 'box', el('h2', '', r.name), detail(r), field('次にやること', next), field('状態', pick), waitBox, untilBox, field('メモ', memo), keyBox,
       el('div', 'sub wrap', 'パスワードやキーは書かないでください。'), status, el('div', 'act', close, take, over, save)));
-    sheet.classList.add('on'); document.body.style.overflow = 'hidden';
+    sheet.classList.add('on'); sheet.scrollTop = 0; document.body.style.overflow = 'hidden';
   }
   const q = el('div', 'quota', ...V.quota.map(x => { const n = el('span', '', x.name, el('b', '', '残' + (x.left === null ? '—' : x.left + '%'))); n.style.color = x.color; return n; }));
   document.body.append(q, el('div', 'state', V.state), list, sheet);
   draw();
 }
 
-// Full-screen page opened by a tap: urgent cards slide sideways, the rest scroll down.
+// Full-screen page opened by a tap: tiles, two across. Urgent ones slide sideways, the rest scroll down.
 function pageHtml(repos, usage, notes) {
   const names = ['claude', 'codex', 'antigravity'].filter(n => usage.data?.services?.[n]);
   const view = {
     generatedAt:repos.data.generatedAt,
     quota:names.map(n => ({name:AI[n][0], color:AI[n][1], left:remaining(usage.data.services[n])})),
     state:`${repos.error ? '⚠ ' + repos.error + ' · ' : ''}${ago(repos.data.generatedAt)}に更新${notes.error ? ` · ⚠ メモを読み込めません（${notes.error}）` : ''}`,
-    repos:repos.data.repos.map(r => ({id:r.id || '', name:r.name, owner:r.owner, level:r.level, note:r.note || null, work:work(r), reasons:r.reasons, activity:r.activity || [],
+    repos:repos.data.repos.map(r => ({id:r.id || '', name:r.name, owner:r.owner, level:r.level, note:r.note || null, work:work(r), reasons:r.reasons, short:r.reasons.length ? brief(r.reasons[0]) : '問題なし', activity:r.activity || [],
       ai:r.ai ? AI[r.ai] : null, ago:ago(r.lastActivity),
       facts:[['未コミット', r.dirty], ['未push', r.unpushed], ['PR', r.prs], ['Issue', r.issues]].filter(x => x[1]).map(x => x.join(' ')).join('　')})),
   };
@@ -371,14 +383,15 @@ function pageHtml(repos, usage, notes) {
 .quota,.state,h2,.list{padding:0 16px}.quota{display:flex;justify-content:space-between;gap:8px;font-size:14px}.quota b{font-size:18px;margin-left:5px;color:#f1f5f3}
 .state{color:#a6b2ad;font-size:12px;margin-top:4px}h2{font-size:16px;margin:20px 0 8px}h2.high{color:#ff7b72}
 .strip{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding:0 16px;padding:0 16px 6px;-webkit-overflow-scrolling:touch}
-.strip .card{flex:0 0 80%;scroll-snap-align:start;background:#3d2627}.list{display:grid;gap:10px}
-.card{display:flex;flex-direction:column;background:#22302d;border-radius:12px;padding:12px 14px;min-width:0}.top,.foot{display:flex;justify-content:space-between;gap:8px;align-items:center}
-.name{font-weight:700;font-size:16px;overflow-wrap:anywhere}.mark{margin-right:5px}.sub{color:#a6b2ad;font-size:12px;white-space:nowrap}.wrap{white-space:normal}
-.high .mark,.high .why{color:#ff7b72}.mid .mark,.mid .why{color:#e8bd76}.none .mark{color:#4cc764}.why{font-size:13px;margin-top:4px}.away{opacity:.75}
-.next{font-weight:700;margin-top:4px;overflow-wrap:anywhere}.tag{font-size:13px;color:#8fd3c4;overflow-wrap:anywhere}
-.foot{margin-top:6px}.foot .sub:first-child{white-space:normal;min-width:0}.strip::-webkit-scrollbar{display:none}
+.strip .card{flex:0 0 44%;scroll-snap-align:start;background:#3d2627}.list{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+.card{display:flex;flex-direction:column;background:#22302d;border-radius:12px;padding:10px 11px;min-width:0;cursor:pointer;-webkit-tap-highlight-color:transparent}.card:active{filter:brightness(1.25)}.gap{flex:1}
+.two{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}.work{font-size:13px;margin-top:3px;overflow-wrap:anywhere}.detail .work{font-size:15px}.foot{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.name{font-weight:700;font-size:15px;line-height:1.3;overflow-wrap:anywhere}.mark{margin-right:5px}.sub{color:#a6b2ad;font-size:12px;white-space:nowrap}.wrap{white-space:normal}
+.high .mark,.high .why{color:#ff7b72}.mid .mark,.mid .why{color:#e8bd76}.none .mark{color:#4cc764}.why{font-size:12px;margin-top:2px;overflow-wrap:anywhere}.detail .why{font-size:13px;margin-top:4px}.away{opacity:.75}
+.next{font-weight:700;font-size:13px;margin-top:3px;overflow-wrap:anywhere}.tag{font-size:13px;color:#8fd3c4;overflow-wrap:anywhere}
+.foot{margin-top:4px}.foot .sub:first-child{white-space:normal;min-width:0}.strip::-webkit-scrollbar{display:none}
 .wave{display:flex;align-items:center;gap:8px;margin:6px 0}svg{flex:1;min-width:0;height:28px}path{fill:none;stroke:#8fd3c4;stroke-width:1.6;vector-effect:non-scaling-stroke}
-button{font:inherit;color:#f1f5f3;background:#33453f;border:0;border-radius:10px;padding:11px 14px;min-height:44px}button:disabled{opacity:.5}.edit{margin-top:auto;font-size:14px}.foot+.edit{margin-top:10px}
+button{font:inherit;color:#f1f5f3;background:#33453f;border:0;border-radius:10px;padding:11px 14px;min-height:44px}button:disabled{opacity:.5}
 .sheet{display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);overflow-y:auto;padding:16px 12px 40vh}.sheet.on{display:block}
 .box{background:#22302d;border-radius:16px;padding:4px 16px 16px;display:grid;gap:12px}.box h2{padding:0;margin:12px 0 0;overflow-wrap:anywhere}
 label{display:grid;gap:4px;font-size:13px;color:#a6b2ad}input,select,textarea{font:16px/1.4 -apple-system,system-ui,sans-serif;color:#f1f5f3;background:#141c1b;border:1px solid #4a5a55;border-radius:10px;padding:10px 12px;width:100%;min-height:44px;color-scheme:dark}
