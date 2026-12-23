@@ -196,7 +196,7 @@ function buildWidget(repos, usage) {
   const w = new ListWidget();
   w.backgroundColor = BG;
   if (compact) w.setPadding(9, 12, 7, 12); else w.setPadding(14, 12, 12, 12);
-  w.url = URLScheme.forRunningScript();
+  w.url = `scriptable:///run/${encodeURIComponent(Script.name())}`;
   w.refreshAfterDate = new Date(Date.now() + 15 * 60000);
   const every = repos.data?.repos || [], list = every.filter(r => !noteInfo(r.note).shelved), away = every.length - list.length;
   const urgent = list.filter(r => r.level === 'high'), rest = list.filter(r => r.level !== 'high');

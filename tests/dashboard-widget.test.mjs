@@ -12,7 +12,7 @@ const loader = readFileSync(new URL('../scriptable/AI Dashboard Loader.js', impo
 const SAVED = 'ai-usage-loader-AI-Dashboard-js';
 
 async function run({replies, code = src, keys = ['ai-dashboard-reader', 'ai-usage-widget-reader'], files = {}, inWidget = true, family = 'large', height = 844, param = null, page = null, broken = false}) {
-  const out = [], sent = [], waves = [], pages = [], alerts = []; let pending = 0;
+  const out = [], sent = [], waves = [], pages = [], alerts = []; let pending = 0, widget;
   const node = () => ({addText:t => { out.push(t); return {}; }, addStack:node, addSpacer(){}, addImage:i => { waves.push(i); return {}; }, layoutVertically(){}, centerAlignContent(){}, setPadding(){}, presentLarge:async () => {}});
   let close; const shut = new Promise(ok => { close = ok; });
   // page: messages the full-screen page would send; answers are collected, then it is closed.
@@ -29,18 +29,19 @@ async function run({replies, code = src, keys = ['ai-dashboard-reader', 'ai-usag
   const g = {
     ListWidget:function () { return node(); }, WebView, args:{widgetParameter:param}, Request, Color:class {}, Alert:class { addAction(){} async presentAlert() { alerts.push(this.message); return 0; } },
     Font:{boldSystemFont(){}, systemFont(){}}, Device:{screenSize:() => ({height})}, Size:class {}, Point:class { constructor(x, y) { this.x = x; this.y = y; } }, Path:class { p = []; move(a) { this.p.push(a); } addLine(a) { this.p.push(a); } },
-    DrawContext:class { addPath(p) { this.path = p; } setStrokeColor(){} setLineWidth(){} strokePath(){} getImage() { return this.path.p; } }, URLScheme:{forRunningScript:() => 'x'}, Script:{setWidget(){}, complete(){}},
+    DrawContext:class { addPath(p) { this.path = p; } setStrokeColor(){} setLineWidth(){} strokePath(){} getImage() { return this.path.p; } }, Script:{name:() => 'AI Dashboard', setWidget(x){ widget = x; }, complete(){}},
     Keychain:{contains:k => keys.includes(k), get:k => k + '-value', set:k => { keys.push(k); }, remove:k => { keys.splice(keys.indexOf(k), 1); }}, config:{runsInWidget:inWidget, widgetFamily:family},
     FileManager:{local:() => ({documentsDirectory:() => '', joinPath:(a, b) => b, fileExists:p => p in files, readString:p => files[p], writeString:(p, v) => { files[p] = v; }})},
   };
   Object.assign(globalThis, g); // the loader runs the body in global scope, as Scriptable does
   await new AsyncFunction(code)();
-  return {out, sent, files, waves, pages, answers, keys, alerts, pending};
+  return {out, sent, files, waves, pages, answers, keys, alerts, pending, widget};
 }
 const mixed = (high, other) => ({...repos(0), repos:[...Array.from({length:other}, (_, i) => repo(100 + i, 'none')), ...Array.from({length:high}, (_, i) => repo(i))]});
 const shown = out => out.filter(x => /^repo\d/.test(x));
 test('quota on top, then urgent repositories, then the busiest of the rest', async () => {
-  const {out, sent} = await run({replies:{repos:[200, mixed(3, 9)], usage:[200, usage]}});
+  const {out, sent, widget} = await run({replies:{repos:[200, mixed(3, 9)], usage:[200, usage]}});
+  assert.equal(widget.url, 'scriptable:///run/AI%20Dashboard');
   assert.ok(out.includes('残30%'));                       // tightest window, not the first
   assert.equal(out.filter(x => x === '古').length, 1);    // old Codex reading is marked
   assert.ok(out.includes('● 要対応 3'));
