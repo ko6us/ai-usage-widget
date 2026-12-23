@@ -11,15 +11,15 @@ const usage = {schemaVersion:1, services:{claude:{status:'ok', fetchedAt:NOW, wi
 const loader = readFileSync(new URL('../scriptable/AI Dashboard Loader.js', import.meta.url), 'utf8');
 const SAVED = 'ai-usage-loader-AI-Dashboard-js';
 
-async function run({replies, code = src, keys = ['ai-dashboard-reader', 'ai-usage-widget-reader'], files = {}, inWidget = true, family = 'large', height = 844}) {
+async function run({replies, code = src, keys = ['ai-dashboard-reader', 'ai-usage-widget-reader'], files = {}, inWidget = true, family = 'large'}) {
   const out = [], rows = [], sent = [];
-  const node = () => ({addText:t => { out.push(t); return {}; }, addStack:node, addSpacer(){}, centerAlignContent(){}, setPadding(){}, presentLarge:async () => {}});
+  const node = () => ({addText:t => { out.push(t); return {}; }, addStack:node, addSpacer(){}, layoutVertically(){}, centerAlignContent(){}, setPadding(){}, presentLarge:async () => {}});
   class UITable { addRow(r) { rows.push(r.cells); } async present() {} }
   class UITableRow { constructor() { this.cells = []; } addText(a, b) { this.cells.push([a, b]); return {rightAligned(){}}; } }
   class Request { constructor(u) { this.url = u; } async loadString() { sent.push(this); if (this.url.startsWith('https://raw.githubusercontent.com/')) { if (!replies.raw) throw Error('net'); this.response = {statusCode:replies.raw[0]}; return replies.raw[1]; } const r = replies[this.url.includes('usage') ? 'usage' : 'repos']; if (!r) throw Error('net'); this.response = {statusCode:r[0]}; return JSON.stringify(r[1]); } }
   const g = {
     ListWidget:function () { return node(); }, UITable, UITableRow, Request, Color:class {}, Alert:class {},
-    Font:{boldSystemFont(){}, systemFont(){}}, Device:{screenSize:() => ({height})}, URLScheme:{forRunningScript:() => 'x'}, Script:{setWidget(){}, complete(){}},
+    Font:{boldSystemFont(){}, systemFont(){}}, URLScheme:{forRunningScript:() => 'x'}, Script:{setWidget(){}, complete(){}},
     Keychain:{contains:k => keys.includes(k), get:k => k + '-value', set(){}, remove(){}}, config:{runsInWidget:inWidget, widgetFamily:family},
     FileManager:{local:() => ({documentsDirectory:() => '', joinPath:(a, b) => b, fileExists:p => p in files, readString:p => files[p], writeString:(p, v) => { files[p] = v; }})},
   };
@@ -31,7 +31,7 @@ test('quota and repositories appear together', async () => {
   const {out, sent} = await run({replies:{repos:[200, repos(9)], usage:[200, usage]}});
   assert.ok(out.includes('残30%'));                       // tightest window, not the first
   assert.equal(out.filter(x => x === '古').length, 1);    // old Codex reading is marked
-  assert.ok(out.includes('● 要対応 9') && out.includes('● repo0') && out.some(x => x.startsWith('ほか3件')));
+  assert.ok(out.includes('● 要対応 9') && out.includes('● repo0') && out.filter(x => x.startsWith('● repo')).length === 8);
   for (const r of sent) assert.equal(r.headers.Authorization, `Bearer ${r.url.includes('usage') ? 'ai-usage-widget-reader' : 'ai-dashboard-reader'}-value`);
 });
 test('offline shows last copy and says so', async () => {
@@ -65,18 +65,21 @@ test('loader falls back to the saved copy when GitHub is down or answers rubbish
   }
   await assert.rejects(run({code:loader, replies:feeds}));
 });
-test('medium shows reason and latest work, without the date note', async () => {
+test('medium shows four panels with work, short reason, AI and age', async () => {
   const data = repos(9);
   data.repos[0].reasons = ['mainに未push 14件（最古 11/13）', '二つ目'];
-  data.repos[1].name = 'a-very-long-repository-name';
   data.repos[1].level = 'mid';
-  const feed = {repos:[200, data], usage:[200, usage]};
-  const {out} = await run({replies:feed, family:'medium'});
-  assert.deepEqual(out.filter(x => /^作業\d/.test(x)), ['作業0', '作業1', '作業2']);
-  assert.ok(out.includes('mainに未push 14件') && !out.includes('二つ目'));
-  assert.ok(out.includes('▲ a-very-long-reposit…') && out.includes('● 要対応 8') && !out.some(x => x.startsWith('ほか')));
-  const small = await run({replies:feed, family:'medium', height:667});
-  assert.equal(small.out.filter(x => /^作業\d/.test(x)).length, 2);
+  data.repos[1].reasons = ['未コミット27件のまま22日停止'];
+  data.repos[2].reasons = ['2か所のコピーに未コミットの変更'];
+  data.repos[3].reasons = ['PRが57件開いたまま'];
+  const {out} = await run({replies:{repos:[200, data], usage:[200, usage]}, family:'medium'});
+  assert.deepEqual(out.filter(x => /^作業\d/.test(x)), ['作業0', '作業1', '作業2', '作業3']);
+  for (const x of ['未push 14件', '未コミット27件', '2か所に変更', 'PR 57件', '▲ repo1', '1分']) assert.ok(out.includes(x), x);
+  assert.ok(!out.includes('二つ目') && !out.some(x => x.includes('要対応')));
+});
+test('medium still warns about old data; an odd count is fine', async () => {
+  const {out} = await run({replies:{}, files:{'ai-dashboard-cache.json':JSON.stringify(repos(3))}, family:'medium'});
+  assert.ok(out.some(x => x.startsWith('⚠ 通信エラー')) && out.includes('● repo2'));
 });
 test('older work is dated, missing work leaves no empty line', async () => {
   const data = repos(2), at = new Date(2026, 10, 5, 12).getTime() / 1000;

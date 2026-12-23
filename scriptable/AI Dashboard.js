@@ -6,7 +6,7 @@ const REPO_URL = 'https://ai-dashboard.mq-gauss.workers.dev/v1/repos';
 const USAGE_URL = 'https://ai-usage-widget.mq-gauss.workers.dev/v1/usage';
 const AI = {claude:['Claude', '#db9878'], codex:['Codex', '#78c6e0'], antigravity:['Antigravity', '#9fd38a'],
   copilot:['Copilot', '#a99cf0'], jules:['Jules', '#e58ab4']};
-const BG = new Color('#141c1b'), INK = new Color('#f1f5f3'), SUB = new Color('#a6b2ad');
+const BG = new Color('#141c1b'), INK = new Color('#f1f5f3'), SUB = new Color('#a6b2ad'), PANEL = new Color('#22302d');
 const LEVEL = {high:new Color('#ff7b72'), mid:new Color('#e8bd76'), none:SUB};
 const fm = FileManager.local();
 const now = Date.now() / 1000;
@@ -87,52 +87,65 @@ function work(r) {
   return (r.lastActivity - r.summaryAt > 86400 ? `${d.getMonth() + 1}/${d.getDate()} ` : '') + r.summary;
 }
 
-// Medium: name and main reason, then the latest work on one line.
-function compactRow(w, r) {
-  const row = w.addStack();
-  row.centerAlignContent();
-  const name = r.name.length > 20 ? r.name.slice(0, 19) + '…' : r.name;
-  label(row, MARK[r.level] + name, 12, LEVEL[r.level], true);
-  row.addSpacer(6);
-  label(row, r.reasons[0].replace(/（.*?）/g, ''), 10, INK);
-  row.addSpacer();
-  label(row, ago(r.lastActivity), 10, SUB);
-  if (work(r)) label(w, work(r), 10, SUB);
-  w.addSpacer(3);
+// Reasons cut down to what fits half a widget; the full text is one tap away.
+function brief(reason) {
+  return reason.replace(/（.*?）/g, '').replace(/^.*に未push/, '未push').replace(/のまま.*停止$/, '')
+    .replace(/^未コミットが/, '未コミット').replace(/^(\d+か所)のコピーに.*/, '$1に変更')
+    .replace(/^PRが(\d+件).*/, 'PR $1').replace(/^GitHubに保存先.*/, '保存先なし').replace(/^状態を読み取れない.*/, '読み取り不可');
+}
+
+// One repository: name / latest work / reason, AI and age.
+function panel(row, r, compact) {
+  const size = 10;
+  const box = row.addStack();
+  box.layoutVertically();
+  if (compact) box.setPadding(6, 8, 6, 8); else box.setPadding(8, 9, 8, 9);
+  box.cornerRadius = 8;
+  if (!r) { box.addStack().addSpacer(); return; }  // keeps an odd last panel at half width
+  box.backgroundColor = PANEL;
+  const top = box.addStack();
+  label(top, MARK[r.level] + r.name, size + 2, LEVEL[r.level], true).minimumScaleFactor = 0.75;
+  top.addSpacer();
+  label(box, work(r) || '作業の記録なし', size, INK);
+  const foot = box.addStack();
+  label(foot, brief(r.reasons[0]), size, LEVEL[r.level]).minimumScaleFactor = 0.8;
+  foot.addSpacer();
+  if (r.ai) { label(foot, AI[r.ai][0], size, new Color(AI[r.ai][1])).minimumScaleFactor = 0.8; foot.addSpacer(3); }
+  label(foot, ago(r.lastActivity).replace('前', ''), size, SUB);
 }
 
 function buildWidget(repos, usage) {
   const compact = config.widgetFamily === 'medium';
   const w = new ListWidget();
   w.backgroundColor = BG;
-  if (compact) w.setPadding(10, 14, 8, 14); else w.setPadding(14, 14, 12, 14);
+  if (compact) w.setPadding(9, 12, 9, 12); else w.setPadding(14, 12, 12, 12);
   w.url = URLScheme.forRunningScript();
   w.refreshAfterDate = new Date(Date.now() + 15 * 60000);
-  quotaRow(w, usage);
-  w.addSpacer(compact ? 5 : 8);
   const list = repos.data?.repos || [], need = list.filter(r => r.level !== 'none');
-  const head = w.addStack();
-  label(head, `${MARK.high}要対応 ${list.filter(r => r.level === 'high').length}`, 13, LEVEL.high, true);
-  head.addSpacer(8);
-  label(head, `${MARK.mid}注意 ${list.filter(r => r.level === 'mid').length}`, 13, LEVEL.mid, true);
-  head.addSpacer();
   const at = repos.data?.generatedAt, old = repos.error || !at || now - at > 3600 || repos.data.staleSources.length;
-  label(head, `${old ? '⚠ ' : ''}${repos.error ? repos.error + ' ' : ''}${ago(at)}`, 10, old ? LEVEL.mid : SUB);
-  w.addSpacer(compact ? 4 : 6);
-  // Two lines each: 3 fit a medium widget (2 on the smallest iPhones), 6 a large one.
-  const max = compact ? (Device.screenSize().height < 700 ? 2 : 3) : 6;
-  for (const r of need.slice(0, max)) {
-    if (compact) { compactRow(w, r); continue; }
-    const top = w.addStack();
-    label(top, MARK[r.level] + r.name, 12, LEVEL[r.level], true);
-    top.addSpacer();
-    label(top, `${r.ai ? AI[r.ai][0] + ' ' : ''}${ago(r.lastActivity)}`, 10, SUB);
-    label(w, r.reasons[0], 10, INK);
-    if (work(r)) label(w, work(r), 10, SUB);
-    w.addSpacer(4);
+  const state = `${old ? '⚠ ' : ''}${repos.error ? repos.error + ' ' : ''}${ago(at)}`;
+  quotaRow(w, usage);
+  // Medium has no room for the counts, but a warning about old data always shows.
+  if (!compact || old) {
+    w.addSpacer(compact ? 2 : 8);
+    const head = w.addStack();
+    if (!compact) {
+      label(head, `${MARK.high}要対応 ${list.filter(r => r.level === 'high').length}`, 13, LEVEL.high, true);
+      head.addSpacer(8);
+      label(head, `${MARK.mid}注意 ${list.filter(r => r.level === 'mid').length}`, 13, LEVEL.mid, true);
+    }
+    head.addSpacer();
+    label(head, state, compact ? 9 : 10, old ? LEVEL.mid : SUB);
   }
-  if (repos.data && !need.length) label(w, '対応が必要なレポはありません', 12, INK);
-  if (need.length > max && !compact) label(w, `ほか${need.length - max}件 — タップで全部見る`, 10, SUB);
+  const shown = need.slice(0, compact ? 4 : 8), gap = compact ? 5 : 6;
+  for (let i = 0; i < shown.length; i += 2) {
+    w.addSpacer(gap);
+    const row = w.addStack();
+    panel(row, shown[i], compact);
+    row.addSpacer(gap);
+    panel(row, shown[i + 1], compact);
+  }
+  if (repos.data && !need.length) { w.addSpacer(gap); label(w, '対応が必要なレポはありません', 12, INK); }
   w.addSpacer();
   return w;
 }
