@@ -1,12 +1,14 @@
 // Scriptable: run once in the app to enter the key, then add a medium or large widget.
 // Top: AI quota from the existing ai-usage-widget (its saved key is reused).
-// Below: the busiest repositories, in the order the collector sends. Tapping opens the full list.
+// Below: a section for urgent repositories (iOS widgets cannot be swiped, so its cards
+// take turns at each refresh), then the busiest of the rest.
+// Widget parameter, for swiping through a Smart Stack: 要対応, 要対応2, 活発, 活発2 ... Tapping opens the full list.
 const REPO_KEY = 'ai-dashboard-reader', USAGE_KEY = 'ai-usage-widget-reader';
 const REPO_URL = 'https://ai-dashboard.mq-gauss.workers.dev/v1/repos';
 const USAGE_URL = 'https://ai-usage-widget.mq-gauss.workers.dev/v1/usage';
 const AI = {claude:['Claude', '#db9878'], codex:['Codex', '#78c6e0'], antigravity:['Antigravity', '#9fd38a'],
   copilot:['Copilot', '#a99cf0'], jules:['Jules', '#e58ab4']};
-const BG = new Color('#141c1b'), INK = new Color('#f1f5f3'), SUB = new Color('#a6b2ad'), PANEL = new Color('#22302d'), PULSE = new Color('#8fd3c4'), FLAT = new Color('#4a5a55');
+const BG = new Color('#141c1b'), INK = new Color('#f1f5f3'), SUB = new Color('#a6b2ad'), PANEL = new Color('#22302d'), URGENT = new Color('#3d2627'), PULSE = new Color('#8fd3c4'), FLAT = new Color('#4a5a55');
 const LEVEL = {high:new Color('#ff7b72'), mid:new Color('#e8bd76'), none:SUB};
 const fm = FileManager.local();
 const now = Date.now() / 1000;
@@ -79,8 +81,6 @@ function quotaRow(w, usage) {
 
 // Shape as well as colour tells the levels apart; the header doubles as the legend.
 const MARK = {high:'● ', mid:'▲ ', none:'● '};
-// The tap-through list cannot colour a mark on its own, so it uses coloured symbols.
-const LIST_MARK = {high:'🔴 ', mid:'🟡 ', none:'🟢 '};
 const GOOD = new Color('#4cc764');
 
 // What was done last. Dated when newer activity has no commit yet.
@@ -124,13 +124,14 @@ function pulse(box, days, height) {
 
 // One repository: name / latest work / reason, AI and age.
 function panel(row, r, compact, wave) {
-  const size = 10;
+  const size = 10, urgent = r?.level === 'high';
   const box = row.addStack();
   box.layoutVertically();
-  if (compact) box.setPadding(wave ? 4 : 6, 8, wave ? 4 : 6, 8); else box.setPadding(6, 9, 6, 9);
+  const pad = wave || urgent ? 4 : 6;
+  if (compact) box.setPadding(pad, 8, pad, 8); else box.setPadding(6, 9, 6, 9);
   box.cornerRadius = 8;
   if (!r) { box.addStack().addSpacer(); return; }  // keeps an odd last panel at half width
-  box.backgroundColor = PANEL;
+  box.backgroundColor = urgent ? URGENT : PANEL;
   const top = box.addStack();
   const fine = r.level === 'none';
   label(top, MARK[r.level].trim(), size + 2, fine ? GOOD : LEVEL[r.level], true);
@@ -146,59 +147,109 @@ function panel(row, r, compact, wave) {
   label(foot, ago(r.lastActivity).replace('前', ''), size, SUB);
 }
 
+// The cards whose turn it is. The last page wraps round, so no slot stays empty.
+function turn(items, size, page) {
+  if (items.length <= size) return {cards:items, note:''};
+  const pages = Math.ceil(items.length / size), n = page % pages;
+  return {cards:Array.from({length:size}, (_, i) => items[(n * size + i) % items.length]), note:`（${n + 1}/${pages}）`};
+}
+
 function buildWidget(repos, usage) {
-  const compact = config.widgetFamily === 'medium';
+  const compact = config.widgetFamily === 'medium', gap = compact ? 4 : 6;
   const w = new ListWidget();
   w.backgroundColor = BG;
-  if (compact) w.setPadding(9, 12, 9, 12); else w.setPadding(14, 12, 12, 12);
+  if (compact) w.setPadding(9, 12, 7, 12); else w.setPadding(14, 12, 12, 12);
   w.url = URLScheme.forRunningScript();
   w.refreshAfterDate = new Date(Date.now() + 15 * 60000);
-  const list = repos.data?.repos || [];
+  const list = repos.data?.repos || [], urgent = list.filter(r => r.level === 'high'), rest = list.filter(r => r.level !== 'high');
   const at = repos.data?.generatedAt, old = repos.error || !at || now - at > 3600 || repos.data.staleSources.length;
   const state = `${old ? '⚠ ' : ''}${repos.error ? repos.error + ' ' : ''}${ago(at)}`;
+  const only = String(args.widgetParameter || '').trim().match(/^(要対応|活発)\s*(\d*)$/);
+  const all = compact ? 4 : 8, half = compact ? 2 : 4;
+  let top = {cards:[], note:''}, below;
+  if (only) {
+    const page = Math.max(0, Number(only[2] || 1) - 1), from = only[1] === '要対応' ? urgent : rest;
+    const cards = from.slice(page * all, page * all + all);
+    if (only[1] === '要対応') { top = {cards, note:page ? `（${page + 1}枚目）` : ''}; below = []; } else below = cards;
+  } else {
+    top = turn(urgent, half, Math.floor(now / 900));
+    below = rest.slice(0, all - Math.ceil(top.cards.length / 2) * 2);
+  }
   quotaRow(w, usage);
-  // Medium has no room for the counts, but a warning about old data always shows.
-  if (!compact || old) {
+  const heading = !compact || top.cards.length > 0 || only?.[1] === '要対応' || !!old;
+  if (heading) {
     w.addSpacer(compact ? 2 : 8);
-    const head = w.addStack();
-    if (!compact) {
-      label(head, `${MARK.high}要対応 ${list.filter(r => r.level === 'high').length}`, 13, LEVEL.high, true);
-      head.addSpacer(8);
-      label(head, `${MARK.mid}注意 ${list.filter(r => r.level === 'mid').length}`, 13, LEVEL.mid, true);
-    }
+    const head = w.addStack(), size = compact ? 9 : 13;
+    head.centerAlignContent();
+    if (!only || only[1] === '要対応') label(head, `${MARK.high}要対応 ${urgent.length}${top.note}`, size, urgent.length ? LEVEL.high : SUB, true);
+    if (!compact) { head.addSpacer(8); label(head, `${MARK.mid}注意 ${list.filter(r => r.level === 'mid').length}`, size, LEVEL.mid, true); }
     head.addSpacer();
-    label(head, state, compact ? 9 : 10, old ? LEVEL.mid : SUB);
+    if (!compact || old) label(head, state, compact ? 9 : 10, old ? LEVEL.mid : SUB);
   }
-  const shown = list.slice(0, compact ? 4 : 8), gap = compact ? 5 : 6;
-  // Shorter medium widgets, and the old-data warning, leave no room for the waveform.
-  const wave = !compact || (!old && Device.screenSize().height >= 750);
-  for (let i = 0; i < shown.length; i += 2) {
-    w.addSpacer(gap);
-    const row = w.addStack();
-    panel(row, shown[i], compact, wave);
-    row.addSpacer(gap);
-    panel(row, shown[i + 1], compact, wave);
-  }
-  if (repos.data && !list.length) { w.addSpacer(gap); label(w, 'レポがありません', 12, INK); }
+  // Urgent cards skip the waveform. Elsewhere it needs the height of a normal medium widget.
+  const wave = !compact || (Device.screenSize().height >= 750 && !(heading && !top.cards.length));
+  const draw = (cards, waves) => {
+    for (let i = 0; i < cards.length; i += 2) {
+      w.addSpacer(i || !heading ? gap : 3);
+      const row = w.addStack();
+      panel(row, cards[i], compact, waves);
+      row.addSpacer(gap);
+      panel(row, cards[i + 1], compact, waves);
+    }
+  };
+  draw(top.cards, false);
+  if (top.cards.length && below.length) w.addSpacer(1);
+  draw(below, wave);
+  if (repos.data && !top.cards.length && !below.length) { w.addSpacer(gap); label(w, only ? '表示するレポはありません' : 'レポがありません', 12, INK); }
   w.addSpacer();
   return w;
 }
 
-async function showAll(repos) {
-  const table = new UITable();
-  table.showSeparators = true;
-  for (const r of repos.data.repos) {
-    const row = new UITableRow();
-    row.height = 34 + 18 * (Math.max(1, r.reasons.length) + (work(r) ? 1 : 0));
-    row.dismissOnSelect = false;
-    const facts = [r.dirty ? `未コミット${r.dirty}` : '', r.unpushed ? `未push${r.unpushed}` : '', r.prs ? `PR${r.prs}` : ''].filter(Boolean).join(' · ');
-    const left = row.addText(LIST_MARK[r.level] + r.name, [work(r), ...(r.reasons.length ? r.reasons : [facts || '問題なし'])].filter(Boolean).join('\n'));
-    left.widthWeight = 70; left.subtitleFont = Font.systemFont(12);
-    const right = row.addText(r.ai ? AI[r.ai][0] : '—', ago(r.lastActivity));
-    right.widthWeight = 30; right.rightAligned(); right.subtitleFont = Font.systemFont(12);
-    table.addRow(row);
-  }
-  await table.present(true);
+// Full-screen page opened by a tap: urgent cards slide sideways, the rest scroll down.
+// Data goes in as text only; commit subjects and titles may contain anything.
+function pageHtml(repos, usage) {
+  const names = ['claude', 'codex', 'antigravity'].filter(n => usage.data?.services?.[n]);
+  const view = {
+    quota:names.map(n => ({name:AI[n][0], color:AI[n][1], left:remaining(usage.data.services[n])})),
+    state:`${repos.error ? '⚠ ' + repos.error + ' · ' : ''}${ago(repos.data.generatedAt)}に更新`,
+    repos:repos.data.repos.map(r => ({name:r.name, owner:r.owner, level:r.level, work:work(r), reasons:r.reasons, activity:r.activity || [],
+      ai:r.ai ? AI[r.ai] : null, ago:ago(r.lastActivity),
+      facts:[['未コミット', r.dirty], ['未push', r.unpushed], ['PR', r.prs], ['Issue', r.issues]].filter(x => x[1]).map(x => x.join(' ')).join('　')})),
+  };
+  return `<!DOCTYPE html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+*{box-sizing:border-box}body{margin:0;padding:18px 0 40px;background:#141c1b;color:#f1f5f3;font:15px/1.45 -apple-system,system-ui,sans-serif}
+.quota,.state,h2,.list{padding:0 16px}.quota{display:flex;justify-content:space-between;gap:8px;font-size:14px}.quota b{font-size:18px;margin-left:5px;color:#f1f5f3}
+.state{color:#a6b2ad;font-size:12px;margin-top:4px}h2{font-size:16px;margin:20px 0 8px}h2.high{color:#ff7b72}
+.strip{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding:0 16px;padding:0 16px 6px;-webkit-overflow-scrolling:touch}
+.strip .card{flex:0 0 80%;scroll-snap-align:start;background:#3d2627}.list{display:grid;gap:10px}
+.card{background:#22302d;border-radius:12px;padding:12px 14px;min-width:0}.top,.foot{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.name{font-weight:700;font-size:16px;overflow-wrap:anywhere}.mark{margin-right:5px}.sub{color:#a6b2ad;font-size:12px;white-space:nowrap}
+.high .mark,.high .why{color:#ff7b72}.mid .mark,.mid .why{color:#e8bd76}.none .mark{color:#4cc764}.why{font-size:13px;margin-top:4px}
+.foot{margin-top:6px}.foot .sub:first-child{white-space:normal;min-width:0}.strip::-webkit-scrollbar{display:none}
+.wave{display:flex;align-items:center;gap:8px;margin:6px 0}svg{flex:1;min-width:0;height:28px}path{fill:none;stroke:#8fd3c4;stroke-width:1.6;vector-effect:non-scaling-stroke}
+</style><body><script>
+const V=${JSON.stringify(view).replace(/</g, '\\u003c')};
+const el=(t,c,...k)=>{const n=document.createElement(t);if(c)n.className=c;n.append(...k);return n};
+function wave(days){const W=10,B=26,t=days.reduce((a,b)=>a+b,0),S='http://www.w3.org/2000/svg',s=document.createElementNS(S,'svg'),p=document.createElementNS(S,'path');
+s.setAttribute('viewBox','0 0 '+days.length*W+' 28');s.setAttribute('preserveAspectRatio','none');
+p.setAttribute('d','M0 '+B+days.map((n,i)=>(n?'L'+(i*W+1)+' '+B+'L'+(i*W+5)+' '+(B-24*Math.min(1,Math.sqrt(n/9)))+'L'+(i*W+9)+' '+B:'')+'L'+(i+1)*W+' '+B).join(''));
+if(!t)p.style.stroke='#4a5a55';s.append(p);return el('div','wave',s,el('span','sub',t?t+'回':'動きなし'))}
+function card(r){const ai=el('span','sub');if(r.ai){ai.textContent=r.ai[0];ai.style.color=r.ai[1]}
+return el('div','card '+r.level,el('div','top',el('div','name',el('span','mark',{high:'●',mid:'▲',none:'●'}[r.level]),r.name),el('span','sub',r.ago)),el('div','sub',r.owner||'ローカルのみ'),
+el('div','',r.work||'作業の記録なし'),r.activity.length?wave(r.activity):'',...(r.reasons.length?r.reasons:['問題なし']).map(x=>el('div','why',x)),el('div','foot',el('span','sub',r.facts),ai))}
+const q=el('div','quota',...V.quota.map(x=>{const n=el('span','',x.name,el('b','','残'+(x.left===null?'—':x.left+'%')));n.style.color=x.color;return n}));
+const hi=V.repos.filter(r=>r.level==='high'),lo=V.repos.filter(r=>r.level!=='high');
+document.body.append(q,el('div','state',V.state));
+if(hi.length)document.body.append(el('h2','high','● 要対応 '+hi.length),el('div','strip',...hi.map(card)));
+document.body.append(el('h2','','活発順 '+lo.length),el('div','list',...lo.map(card)));
+</script></body></html>`;
+}
+
+async function showAll(repos, usage) {
+  const view = new WebView();
+  await view.loadHTML(pageHtml(repos, usage));
+  await view.present(true);
 }
 
 if (!config.runsInWidget && !Keychain.contains(REPO_KEY)) await askKey();
@@ -210,6 +261,6 @@ const widget = buildWidget(repos, usage);
 Script.setWidget(widget);
 if (!config.runsInWidget) {
   if (repos.error === 'キー不一致') { Keychain.remove(REPO_KEY); await askKey(); }
-  if (repos.data) await showAll(repos); else await widget.presentLarge();
+  if (repos.data) await showAll(repos, usage); else await widget.presentLarge();
 }
 Script.complete();

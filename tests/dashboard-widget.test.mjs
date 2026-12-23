@@ -11,14 +11,13 @@ const usage = {schemaVersion:1, services:{claude:{status:'ok', fetchedAt:NOW, wi
 const loader = readFileSync(new URL('../scriptable/AI Dashboard Loader.js', import.meta.url), 'utf8');
 const SAVED = 'ai-usage-loader-AI-Dashboard-js';
 
-async function run({replies, code = src, keys = ['ai-dashboard-reader', 'ai-usage-widget-reader'], files = {}, inWidget = true, family = 'large', height = 844}) {
-  const out = [], rows = [], sent = [], waves = [];
+async function run({replies, code = src, keys = ['ai-dashboard-reader', 'ai-usage-widget-reader'], files = {}, inWidget = true, family = 'large', height = 844, param = null}) {
+  const out = [], sent = [], waves = [], pages = [];
   const node = () => ({addText:t => { out.push(t); return {}; }, addStack:node, addSpacer(){}, addImage:i => { waves.push(i); return {}; }, layoutVertically(){}, centerAlignContent(){}, setPadding(){}, presentLarge:async () => {}});
-  class UITable { addRow(r) { rows.push(r.cells); } async present() {} }
-  class UITableRow { constructor() { this.cells = []; } addText(a, b) { this.cells.push([a, b]); return {rightAligned(){}}; } }
+  class WebView { async loadHTML(h) { pages.push(h); } async present() {} }
   class Request { constructor(u) { this.url = u; } async loadString() { sent.push(this); if (this.url.startsWith('https://raw.githubusercontent.com/')) { if (!replies.raw) throw Error('net'); this.response = {statusCode:replies.raw[0]}; return replies.raw[1]; } const r = replies[this.url.includes('usage') ? 'usage' : 'repos']; if (!r) throw Error('net'); this.response = {statusCode:r[0]}; return JSON.stringify(r[1]); } }
   const g = {
-    ListWidget:function () { return node(); }, UITable, UITableRow, Request, Color:class {}, Alert:class {},
+    ListWidget:function () { return node(); }, WebView, args:{widgetParameter:param}, Request, Color:class {}, Alert:class {},
     Font:{boldSystemFont(){}, systemFont(){}}, Device:{screenSize:() => ({height})}, Size:class {}, Point:class { constructor(x, y) { this.x = x; this.y = y; } }, Path:class { p = []; move(a) { this.p.push(a); } addLine(a) { this.p.push(a); } },
     DrawContext:class { addPath(p) { this.path = p; } setStrokeColor(){} setLineWidth(){} strokePath(){} getImage() { return this.path.p; } }, URLScheme:{forRunningScript:() => 'x'}, Script:{setWidget(){}, complete(){}},
     Keychain:{contains:k => keys.includes(k), get:k => k + '-value', set(){}, remove(){}}, config:{runsInWidget:inWidget, widgetFamily:family},
@@ -26,14 +25,39 @@ async function run({replies, code = src, keys = ['ai-dashboard-reader', 'ai-usag
   };
   Object.assign(globalThis, g); // the loader runs the body in global scope, as Scriptable does
   await new AsyncFunction(code)();
-  return {out, rows, sent, files, waves};
+  return {out, sent, files, waves, pages};
 }
-test('quota and repositories appear together', async () => {
-  const {out, sent} = await run({replies:{repos:[200, repos(9)], usage:[200, usage]}});
+const mixed = (high, other) => ({...repos(0), repos:[...Array.from({length:other}, (_, i) => repo(100 + i, 'none')), ...Array.from({length:high}, (_, i) => repo(i))]});
+const shown = out => out.filter(x => /^repo\d/.test(x));
+test('quota on top, then urgent repositories, then the busiest of the rest', async () => {
+  const {out, sent} = await run({replies:{repos:[200, mixed(3, 9)], usage:[200, usage]}});
   assert.ok(out.includes('残30%'));                       // tightest window, not the first
   assert.equal(out.filter(x => x === '古').length, 1);    // old Codex reading is marked
-  assert.ok(out.includes('● 要対応 9') && out.includes('repo0') && out.filter(x => /^repo\d/.test(x)).length === 8);
+  assert.ok(out.includes('● 要対応 3'));
+  assert.deepEqual(shown(out), ['repo0', 'repo1', 'repo2', 'repo100', 'repo101', 'repo102', 'repo103']);
   for (const r of sent) assert.equal(r.headers.Authorization, `Bearer ${r.url.includes('usage') ? 'ai-usage-widget-reader' : 'ai-dashboard-reader'}-value`);
+});
+test('urgent cards take turns until every one was shown, with no empty slot', async () => {
+  const real = Date.now, seen = new Set();
+  try {
+    for (let i = 0; i < 4; i++) {
+      Date.now = () => real() + i * 900000;
+      const {out} = await run({replies:{repos:[200, mixed(7, 5)], usage:[200, usage]}, family:'medium'});
+      assert.equal(shown(out).length, 4);
+      assert.deepEqual(shown(out).slice(2), ['repo100', 'repo101']);
+      assert.ok(out.some(x => /^● 要対応 7（[1-4]\/4）$/.test(x)));
+      shown(out).slice(0, 2).forEach(x => seen.add(x));
+    }
+  } finally { Date.now = real; }
+  assert.equal(seen.size, 7);
+});
+test('widget parameter pins one section and page', async () => {
+  const at = async (param, family = 'medium') => shown((await run({replies:{repos:[200, mixed(6, 6)], usage:[200, usage]}, family, param})).out);
+  assert.deepEqual(await at('要対応'), ['repo0', 'repo1', 'repo2', 'repo3']);
+  assert.deepEqual(await at('要対応2'), ['repo4', 'repo5']);
+  assert.deepEqual(await at('活発 2'), ['repo104', 'repo105']);
+  assert.equal((await at('なにか')).length, 4);
+  assert.deepEqual(await at('要対応9'), []);
 });
 test('offline shows last copy and says so', async () => {
   const {out} = await run({replies:{}, files:{'ai-dashboard-cache.json':JSON.stringify(repos(1))}});
@@ -43,22 +67,25 @@ test('one feed failing does not hide the other', async () => {
   const {out} = await run({replies:{repos:[200, repos(1)], usage:[401, {}]}});
   assert.ok(out.includes('repo0') && out.includes('AI残量: キー不一致'));
 });
-test('keeps the order it is sent, including repositories with nothing to do', async () => {
-  const {out} = await run({replies:{repos:[200, {...repos(0), repos:[repo(5, 'none'), repo(2), repo(1, 'mid')]}], usage:[200, usage]}});
-  assert.deepEqual(out.filter(x => /repo\d/.test(x)), ['repo5', 'repo2', 'repo1']);
-  assert.deepEqual(out.filter(x => /^[●▲]$/.test(x)), ['●', '●', '▲']);
-  assert.ok(out.includes('問題なし'));
+test('without urgent repositories the whole widget shows the busiest', async () => {
+  const {out} = await run({replies:{repos:[200, {...repos(0), repos:[repo(5, 'none'), repo(1, 'mid'), repo(2, 'none')]}], usage:[200, usage]}, family:'medium'});
+  assert.deepEqual(shown(out), ['repo5', 'repo1', 'repo2']);
+  assert.deepEqual(out.filter(x => /^[●▲]$/.test(x)), ['●', '▲', '●']);
+  assert.ok(out.includes('問題なし') && !out.some(x => x.includes('要対応')));
 });
 test('never blank with no data', async () => {
   assert.ok((await run({replies:{repos:[200, repos(0)], usage:[200, usage]}})).out.includes('レポがありません'));
   assert.ok((await run({replies:{}, keys:[]})).out.some(x => x.includes('キー未設定')));
 });
-test('tapping lists every repository', async () => {
-  const {rows} = await run({replies:{repos:[200, repos(9)], usage:[200, usage]}, inWidget:false});
-  assert.equal(rows.length, 9);
-  assert.equal(rows[0][0][0], '🔴 repo0');
+test('tapping opens every repository; hostile text cannot leave its string', async () => {
+  const data = mixed(2, 3);
+  data.repos[0].summary = '</script><img src=x onerror=alert(1)>';
+  const {pages} = await run({replies:{repos:[200, data], usage:[200, usage]}, inWidget:false});
+  assert.equal(pages.length, 1);
+  const json = pages[0].match(/const V=(.*);\n/)[1];
+  assert.equal(JSON.parse(json).repos.length, 5);
+  assert.ok(!json.includes('<') && pages[0].split('</script>').length === 2);
 });
-
 const feeds = {repos:[200, repos(1)], usage:[200, usage]};
 test('loader runs the body from GitHub, keeps a copy, and sends no key there', async () => {
   const {out, files, sent} = await run({code:loader, replies:{...feeds, raw:[200, src]}});
@@ -73,21 +100,19 @@ test('loader falls back to the saved copy when GitHub is down or answers rubbish
   }
   await assert.rejects(run({code:loader, replies:feeds}));
 });
-test('medium shows four panels with work, short reason, AI and age', async () => {
-  const data = repos(9);
+test('panels show work, short reason, AI and age', async () => {
+  const data = repos(4);
   data.repos[0].reasons = ['mainに未push 14件（最古 11/13）', '二つ目'];
-  data.repos[1].level = 'mid';
   data.repos[1].reasons = ['未コミット27件のまま22日停止'];
   data.repos[2].reasons = ['2か所のコピーに未コミットの変更'];
   data.repos[3].reasons = ['PRが57件開いたまま'];
-  const {out} = await run({replies:{repos:[200, data], usage:[200, usage]}, family:'medium'});
-  assert.deepEqual(out.filter(x => /^作業\d/.test(x)), ['作業0', '作業1', '作業2', '作業3']);
-  for (const x of ['未push 14件', '未コミット27件', '2か所に変更', 'PR 57件', '▲', 'repo1', '1分']) assert.ok(out.includes(x), x);
-  assert.ok(!out.includes('二つ目') && !out.some(x => x.includes('要対応')));
+  const {out} = await run({replies:{repos:[200, data], usage:[200, usage]}});
+  for (const x of ['作業0', '作業3', '未push 14件', '未コミット27件', '2か所に変更', 'PR 57件', '1分']) assert.ok(out.includes(x), x);
+  assert.ok(!out.includes('二つ目'));
 });
 test('medium still warns about old data; an odd count is fine', async () => {
-  const {out} = await run({replies:{}, files:{'ai-dashboard-cache.json':JSON.stringify(repos(3))}, family:'medium'});
-  assert.ok(out.some(x => x.startsWith('⚠ 通信エラー')) && out.includes('repo2'));
+  const {out} = await run({replies:{}, files:{'ai-dashboard-cache.json':JSON.stringify(mixed(1, 2))}, family:'medium'});
+  assert.ok(out.some(x => x.startsWith('⚠ 通信エラー')) && shown(out).length === 3);
 });
 test('older work is dated, missing work leaves no empty line', async () => {
   const data = repos(2), at = new Date(2026, 10, 5, 12).getTime() / 1000;
@@ -97,7 +122,7 @@ test('older work is dated, missing work leaves no empty line', async () => {
   assert.ok(out.includes('11/5 作業0') && !out.some(x => x === '' || /undefined|NaN/.test(x)));
 });
 test('waveform: flat when idle, higher when busier, capped, on one shared scale', async () => {
-  const data = repos(3);
+  const data = mixed(0, 3);
   data.repos[1].activity = [0, 0, 0, 0];
   delete data.repos[2].activity;
   const {out, waves} = await run({replies:{repos:[200, data], usage:[200, usage]}, family:'medium'});
@@ -107,9 +132,10 @@ test('waveform: flat when idle, higher when busier, capped, on one shared scale'
   assert.equal(new Set(waves[1].map(p => p.y)).size, 1);
   assert.ok(out.includes('116回') && out.includes('動きなし'));
 });
-test('waveform gives way on small screens and to the old-data warning', async () => {
-  const feed = {repos:[200, repos(4)], usage:[200, usage]};
-  assert.equal((await run({replies:feed, family:'medium', height:667})).waves.length, 0);
-  assert.equal((await run({replies:{...feed, repos:[500, {}]}, files:{'ai-dashboard-cache.json':JSON.stringify(repos(4))}, family:'medium'})).waves.length, 0);
-  assert.equal((await run({replies:feed, height:667})).waves.length, 4);
+test('waveform: not on urgent cards, small screens, or beside a lone warning', async () => {
+  const waves = async o => (await run({replies:{repos:[200, mixed(2, 4)], usage:[200, usage]}, family:'medium', ...o})).waves.length;
+  assert.equal(await waves({}), 2);
+  assert.equal(await waves({height:667}), 0);
+  assert.equal(await waves({height:667, family:'large'}), 4);
+  assert.equal(await waves({replies:{repos:[500, {}], usage:[200, usage]}, files:{'ai-dashboard-cache.json':JSON.stringify(mixed(0, 4))}}), 0);
 });
