@@ -273,6 +273,7 @@ function pageMain(V, noteInfo, movedSince) {
   // Scriptable asks for the next message with wait() and answers with done().
   const queue = []; let waiting = null, reply = null, slid = 0;
   window.wait = done => { if (queue.length) done(queue.shift()); else waiting = done; };
+  window.release = () => { const w = waiting; waiting = null; if (w) w(null); };
   window.done = answer => { const r = reply; reply = null; if (r) r(answer); };
   function send(message) {
     return new Promise(ok => {
@@ -415,6 +416,9 @@ async function showAll(repos, usage, notes) {
     if (open) await view.evaluateJavaScript(`window.done(${JSON.stringify(answer)}); null`).catch(() => { failed++; });
   }
   await closed;
+  // The last wait() is still unanswered. Left like that, Scriptable may take this run as
+  // unfinished and ignore the next tap on the widget. Not awaited: the page is gone.
+  view.evaluateJavaScript('window.release(); null').catch(() => {});
 }
 
 if (!config.runsInWidget && !Keychain.contains(REPO_KEY)) await askKey();
@@ -427,7 +431,14 @@ for (const r of repos.data?.repos || []) r.note = notes.data?.notes.find(n => n.
 const widget = buildWidget(repos, usage);
 Script.setWidget(widget);
 if (!config.runsInWidget) {
-  if (repos.error === 'キー不一致') { Keychain.remove(REPO_KEY); await askKey(); }
-  if (repos.data) await showAll(repos, usage, notes); else await widget.presentLarge();
+  // Started from the widget there is no console, so a failure has to say so itself.
+  try {
+    if (repos.error === 'キー不一致') { Keychain.remove(REPO_KEY); await askKey(); }
+    if (repos.data) await showAll(repos, usage, notes); else await widget.presentLarge();
+  } catch (e) {
+    const a = new Alert();
+    a.title = '画面を開けませんでした'; a.message = String(e?.message || e); a.addAction('閉じる');
+    await a.presentAlert();
+  }
 }
 Script.complete();

@@ -11,22 +11,23 @@ const usage = {schemaVersion:1, services:{claude:{status:'ok', fetchedAt:NOW, wi
 const loader = readFileSync(new URL('../scriptable/AI Dashboard Loader.js', import.meta.url), 'utf8');
 const SAVED = 'ai-usage-loader-AI-Dashboard-js';
 
-async function run({replies, code = src, keys = ['ai-dashboard-reader', 'ai-usage-widget-reader'], files = {}, inWidget = true, family = 'large', height = 844, param = null, page = null}) {
-  const out = [], sent = [], waves = [], pages = [];
+async function run({replies, code = src, keys = ['ai-dashboard-reader', 'ai-usage-widget-reader'], files = {}, inWidget = true, family = 'large', height = 844, param = null, page = null, broken = false}) {
+  const out = [], sent = [], waves = [], pages = [], alerts = []; let pending = 0;
   const node = () => ({addText:t => { out.push(t); return {}; }, addStack:node, addSpacer(){}, addImage:i => { waves.push(i); return {}; }, layoutVertically(){}, centerAlignContent(){}, setPadding(){}, presentLarge:async () => {}});
   let close; const shut = new Promise(ok => { close = ok; });
   // page: messages the full-screen page would send; answers are collected, then it is closed.
   const answers = [], todo = [...(page || [])];
-  class WebView { async loadHTML(h) { pages.push(h); } present() { if (!todo.length) close(); return shut; }
+  class WebView { async loadHTML(h) { pages.push(h); } present() { if (broken) return Promise.reject(Error('表示の失敗')); if (!todo.length) close(); return shut; }
     evaluateJavaScript(code) {
-      if (code.includes('completion')) return todo.length ? Promise.resolve(JSON.stringify(todo.shift())) : new Promise(() => {});
+      if (code.includes('completion')) return todo.length ? Promise.resolve(JSON.stringify(todo.shift())) : (pending++, new Promise(() => {}));
+      if (code.includes('release')) { pending--; return new Promise(() => {}); }  // a closed page may never answer
       answers.push(JSON.parse(code.match(/done\((.*)\); null$/)[1]));
       if (!todo.length) close();
       return Promise.resolve(null);
     } }
   class Request { constructor(u) { this.url = u; } async loadString() { sent.push(this); if (this.url.startsWith('https://raw.githubusercontent.com/')) { if (!replies.raw) throw Error('net'); this.response = {statusCode:replies.raw[0]}; return replies.raw[1]; } const r = this.method === 'PUT' ? replies.put : this.url.endsWith('/v1/notes') ? replies.notes : replies[this.url.includes('usage') ? 'usage' : 'repos']; if (!r) throw Error('net'); this.response = {statusCode:r[0]}; return JSON.stringify(r[1]); } }
   const g = {
-    ListWidget:function () { return node(); }, WebView, args:{widgetParameter:param}, Request, Color:class {}, Alert:class {},
+    ListWidget:function () { return node(); }, WebView, args:{widgetParameter:param}, Request, Color:class {}, Alert:class { addAction(){} async presentAlert() { alerts.push(this.message); return 0; } },
     Font:{boldSystemFont(){}, systemFont(){}}, Device:{screenSize:() => ({height})}, Size:class {}, Point:class { constructor(x, y) { this.x = x; this.y = y; } }, Path:class { p = []; move(a) { this.p.push(a); } addLine(a) { this.p.push(a); } },
     DrawContext:class { addPath(p) { this.path = p; } setStrokeColor(){} setLineWidth(){} strokePath(){} getImage() { return this.path.p; } }, URLScheme:{forRunningScript:() => 'x'}, Script:{setWidget(){}, complete(){}},
     Keychain:{contains:k => keys.includes(k), get:k => k + '-value', set:k => { keys.push(k); }, remove:k => { keys.splice(keys.indexOf(k), 1); }}, config:{runsInWidget:inWidget, widgetFamily:family},
@@ -34,7 +35,7 @@ async function run({replies, code = src, keys = ['ai-dashboard-reader', 'ai-usag
   };
   Object.assign(globalThis, g); // the loader runs the body in global scope, as Scriptable does
   await new AsyncFunction(code)();
-  return {out, sent, files, waves, pages, answers, keys};
+  return {out, sent, files, waves, pages, answers, keys, alerts, pending};
 }
 const mixed = (high, other) => ({...repos(0), repos:[...Array.from({length:other}, (_, i) => repo(100 + i, 'none')), ...Array.from({length:high}, (_, i) => repo(i))]});
 const shown = out => out.filter(x => /^repo\d/.test(x));
@@ -68,6 +69,13 @@ test('a damaged turn file does not break the widget', async () => {
     const {out} = await run({replies:{repos:[200, mixed(7, 5)], usage:[200, usage]}, family:'medium', files:{'ai-dashboard-turns.json':bad}});
     assert.equal(shown(out).length, 4);
   }
+});
+test('closing the page leaves nothing waiting, and a failure is shown', async () => {
+  const replies = {repos:[200, repos(2)], usage:[200, usage]};
+  const fine = await run({replies, inWidget:false});
+  assert.equal(fine.pending, 0);
+  assert.deepEqual(fine.alerts, []);
+  assert.deepEqual((await run({replies, inWidget:false, broken:true})).alerts, ['表示の失敗']);
 });
 test('widget parameter pins one section and page', async () => {
   const at = async (param, family = 'medium') => shown((await run({replies:{repos:[200, mixed(6, 6)], usage:[200, usage]}, family, param})).out);
