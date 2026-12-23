@@ -1,0 +1,67 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const src = readFileSync(new URL('../scriptable/AI Dashboard.js', import.meta.url), 'utf8');
+const AsyncFunction = (async () => {}).constructor;
+const NOW = Math.floor(Date.now() / 1000);
+const repo = (i, level = 'high') => ({name:'repo' + i, owner:'me', level, reasons:level === 'none' ? [] : ['理由' + i], lastActivity:NOW - 60, ai:'codex', dirty:1, unpushed:0, prs:0, issues:0});
+const repos = (n, extra = {}) => ({schemaVersion:1, generatedAt:NOW, staleSources:[], repos:Array.from({length:n}, (_, i) => repo(i)), ...extra});
+const usage = {schemaVersion:1, services:{claude:{status:'ok', fetchedAt:NOW, windows:[{id:'a', label:'5h', usedPercent:20}, {id:'b', label:'w', usedPercent:70}]}, codex:{status:'ok', fetchedAt:NOW - 9999, windows:[{id:'a', label:'5h', usedPercent:0}]}}};
+
+const loader = readFileSync(new URL('../scriptable/AI Dashboard Loader.js', import.meta.url), 'utf8');
+const SAVED = 'ai-usage-loader-AI-Dashboard-js';
+
+async function run({replies, code = src, keys = ['ai-dashboard-reader', 'ai-usage-widget-reader'], files = {}, inWidget = true}) {
+  const out = [], rows = [], sent = [];
+  const node = () => ({addText:t => { out.push(t); return {}; }, addStack:node, addSpacer(){}, centerAlignContent(){}, setPadding(){}, presentLarge:async () => {}});
+  class UITable { addRow(r) { rows.push(r.cells); } async present() {} }
+  class UITableRow { constructor() { this.cells = []; } addText(a, b) { this.cells.push([a, b]); return {rightAligned(){}}; } }
+  class Request { constructor(u) { this.url = u; } async loadString() { sent.push(this); if (this.url.startsWith('https://raw.githubusercontent.com/')) { if (!replies.raw) throw Error('net'); this.response = {statusCode:replies.raw[0]}; return replies.raw[1]; } const r = replies[this.url.includes('usage') ? 'usage' : 'repos']; if (!r) throw Error('net'); this.response = {statusCode:r[0]}; return JSON.stringify(r[1]); } }
+  const g = {
+    ListWidget:function () { return node(); }, UITable, UITableRow, Request, Color:class {}, Alert:class {},
+    Font:{boldSystemFont(){}, systemFont(){}}, URLScheme:{forRunningScript:() => 'x'}, Script:{setWidget(){}, complete(){}},
+    Keychain:{contains:k => keys.includes(k), get:k => k + '-value', set(){}, remove(){}}, config:{runsInWidget:inWidget, widgetFamily:'large'},
+    FileManager:{local:() => ({documentsDirectory:() => '', joinPath:(a, b) => b, fileExists:p => p in files, readString:p => files[p], writeString:(p, v) => { files[p] = v; }})},
+  };
+  Object.assign(globalThis, g); // the loader runs the body in global scope, as Scriptable does
+  await new AsyncFunction(code)();
+  return {out, rows, sent, files};
+}
+test('quota and repositories appear together', async () => {
+  const {out, sent} = await run({replies:{repos:[200, repos(9)], usage:[200, usage]}});
+  assert.ok(out.includes('残30%'));                       // tightest window, not the first
+  assert.equal(out.filter(x => x === '古').length, 1);    // old Codex reading is marked
+  assert.ok(out.includes('要対応 9') && out.includes('! repo0') && out.some(x => x.startsWith('ほか2件')));
+  for (const r of sent) assert.equal(r.headers.Authorization, `Bearer ${r.url.includes('usage') ? 'ai-usage-widget-reader' : 'ai-dashboard-reader'}-value`);
+});
+test('offline shows last copy and says so', async () => {
+  const {out} = await run({replies:{}, files:{'ai-dashboard-cache.json':JSON.stringify(repos(1))}});
+  assert.ok(out.includes('! repo0') && out.some(x => x.startsWith('⚠ 通信エラー')));
+});
+test('one feed failing does not hide the other', async () => {
+  const {out} = await run({replies:{repos:[200, repos(1)], usage:[401, {}]}});
+  assert.ok(out.includes('! repo0') && out.includes('AI残量: キー不一致'));
+});
+test('nothing to do, and never blank with no data', async () => {
+  assert.ok((await run({replies:{repos:[200, {...repos(0), repos:[repo(1, 'none')]}], usage:[200, usage]}})).out.includes('対応が必要なレポはありません'));
+  assert.ok((await run({replies:{}, keys:[]})).out.some(x => x.includes('キー未設定')));
+});
+test('tapping lists every repository', async () => {
+  const {rows} = await run({replies:{repos:[200, repos(9)], usage:[200, usage]}, inWidget:false});
+  assert.equal(rows.length, 9);
+});
+
+const feeds = {repos:[200, repos(1)], usage:[200, usage]};
+test('loader runs the body from GitHub, keeps a copy, and sends no key there', async () => {
+  const {out, files, sent} = await run({code:loader, replies:{...feeds, raw:[200, src]}});
+  assert.ok(out.includes('! repo0') && files[SAVED] === src);
+  assert.ok(sent[0].url.startsWith('https://raw.githubusercontent.com/ko6us/ai-usage-widget/main/scriptable/AI%20Dashboard.js?'));
+  assert.equal(sent[0].headers.Authorization, undefined);
+});
+test('loader falls back to the saved copy when GitHub is down or answers rubbish', async () => {
+  for (const raw of [undefined, [404, '404: Not Found'], [200, '<html>']]) {
+    const {out, files} = await run({code:loader, replies:{...feeds, raw}, files:{[SAVED]:src}});
+    assert.ok(out.includes('! repo0') && files[SAVED] === src);
+  }
+  await assert.rejects(run({code:loader, replies:feeds}));
+});

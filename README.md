@@ -159,6 +159,17 @@ Antigravityのデータが届くと、ウィジェットは自動で3列（Codex
 `main`に入ったコードはそのままiPhoneで実行されるので、`main`への変更は本番反映と同じ扱いにしてください。
 `ENDPOINT`を変える場合は、ローダーではなくリポジトリ側の本体を変更します。
 
+### AI Dashboard（任意）
+
+`scriptable/AI Dashboard.js`は、上段にAIの残量、下段に対応が必要なレポを並べる大サイズ用ウィジェットです。
+レポの状態は別のWorkerから取得し、専用の読み取りキーを使います。残量は`AI Usage`で保存済みのキーで読み取ります。
+
+1. Scriptableに`AI Dashboard`を作り、`scriptable/AI Dashboard Loader.js`の内容を貼り付けます。
+2. アプリ内で一度実行し、AI Dashboard用の読み取りキーを入力します。
+3. ホーム画面にScriptableの大サイズを追加し、`AI Dashboard`を選択します。
+
+本体は実行のたびに`main`から読み込むため、以後の貼り替えは不要です。
+
 ## 検証
 
 Node.js 20以上で、外部通信・秘密情報を使わずにテストできます。
