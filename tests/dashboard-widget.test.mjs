@@ -43,8 +43,13 @@ test('one feed failing does not hide the other', async () => {
   const {out} = await run({replies:{repos:[200, repos(1)], usage:[401, {}]}});
   assert.ok(out.includes('● repo0') && out.includes('AI残量: キー不一致'));
 });
-test('nothing to do, and never blank with no data', async () => {
-  assert.ok((await run({replies:{repos:[200, {...repos(0), repos:[repo(1, 'none')]}], usage:[200, usage]}})).out.includes('対応が必要なレポはありません'));
+test('keeps the order it is sent, including repositories with nothing to do', async () => {
+  const {out} = await run({replies:{repos:[200, {...repos(0), repos:[repo(5, 'none'), repo(2), repo(1, 'mid')]}], usage:[200, usage]}});
+  assert.deepEqual(out.filter(x => /repo\d/.test(x)), ['repo5', '● repo2', '▲ repo1']);
+  assert.ok(out.includes('問題なし'));
+});
+test('never blank with no data', async () => {
+  assert.ok((await run({replies:{repos:[200, repos(0)], usage:[200, usage]}})).out.includes('レポがありません'));
   assert.ok((await run({replies:{}, keys:[]})).out.some(x => x.includes('キー未設定')));
 });
 test('tapping lists every repository', async () => {

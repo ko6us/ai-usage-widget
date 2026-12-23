@@ -1,6 +1,6 @@
 // Scriptable: run once in the app to enter the key, then add a medium or large widget.
 // Top: AI quota from the existing ai-usage-widget (its saved key is reused).
-// Below: repositories that need attention. Tapping opens the full list.
+// Below: the busiest repositories, in the order the collector sends. Tapping opens the full list.
 const REPO_KEY = 'ai-dashboard-reader', USAGE_KEY = 'ai-usage-widget-reader';
 const REPO_URL = 'https://ai-dashboard.mq-gauss.workers.dev/v1/repos';
 const USAGE_URL = 'https://ai-usage-widget.mq-gauss.workers.dev/v1/usage';
@@ -129,12 +129,12 @@ function panel(row, r, compact, wave) {
   if (!r) { box.addStack().addSpacer(); return; }  // keeps an odd last panel at half width
   box.backgroundColor = PANEL;
   const top = box.addStack();
-  label(top, MARK[r.level] + r.name, size + 2, LEVEL[r.level], true).minimumScaleFactor = 0.75;
+  label(top, MARK[r.level] + r.name, size + 2, r.level === 'none' ? INK : LEVEL[r.level], true).minimumScaleFactor = 0.75;
   top.addSpacer();
   label(box, work(r) || '作業の記録なし', size, INK);
   if (wave && r.activity?.length) pulse(box, r.activity, compact ? 10 : 14);
   const foot = box.addStack();
-  label(foot, brief(r.reasons[0]), size, LEVEL[r.level]).minimumScaleFactor = 0.8;
+  label(foot, r.reasons.length ? brief(r.reasons[0]) : '問題なし', size, LEVEL[r.level]).minimumScaleFactor = 0.8;
   foot.addSpacer();
   if (r.ai) { label(foot, AI[r.ai][0], size, new Color(AI[r.ai][1])).minimumScaleFactor = 0.8; foot.addSpacer(3); }
   label(foot, ago(r.lastActivity).replace('前', ''), size, SUB);
@@ -147,7 +147,7 @@ function buildWidget(repos, usage) {
   if (compact) w.setPadding(9, 12, 9, 12); else w.setPadding(14, 12, 12, 12);
   w.url = URLScheme.forRunningScript();
   w.refreshAfterDate = new Date(Date.now() + 15 * 60000);
-  const list = repos.data?.repos || [], need = list.filter(r => r.level !== 'none');
+  const list = repos.data?.repos || [];
   const at = repos.data?.generatedAt, old = repos.error || !at || now - at > 3600 || repos.data.staleSources.length;
   const state = `${old ? '⚠ ' : ''}${repos.error ? repos.error + ' ' : ''}${ago(at)}`;
   quotaRow(w, usage);
@@ -163,7 +163,7 @@ function buildWidget(repos, usage) {
     head.addSpacer();
     label(head, state, compact ? 9 : 10, old ? LEVEL.mid : SUB);
   }
-  const shown = need.slice(0, compact ? 4 : 8), gap = compact ? 5 : 6;
+  const shown = list.slice(0, compact ? 4 : 8), gap = compact ? 5 : 6;
   // Shorter medium widgets, and the old-data warning, leave no room for the waveform.
   const wave = !compact || (!old && Device.screenSize().height >= 750);
   for (let i = 0; i < shown.length; i += 2) {
@@ -173,7 +173,7 @@ function buildWidget(repos, usage) {
     row.addSpacer(gap);
     panel(row, shown[i + 1], compact, wave);
   }
-  if (repos.data && !need.length) { w.addSpacer(gap); label(w, '対応が必要なレポはありません', 12, INK); }
+  if (repos.data && !list.length) { w.addSpacer(gap); label(w, 'レポがありません', 12, INK); }
   w.addSpacer();
   return w;
 }
