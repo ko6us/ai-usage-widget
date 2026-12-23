@@ -365,6 +365,10 @@ function pageMain(V, noteInfo, movedSince) {
   const q = el('div', 'quota', ...V.quota.map(x => { const n = el('span', '', x.name, el('b', '', '残' + (x.left === null ? '—' : x.left + '%'))); n.style.color = x.color; return n; }));
   document.body.append(q, el('div', 'state', V.state), list, sheet);
   draw();
+  // Frames only come while the page is really on screen. A touch proves the same.
+  const seen = () => { window.drawn = true; };
+  requestAnimationFrame(() => requestAnimationFrame(seen));
+  addEventListener('pointerdown', seen);
 }
 
 // Full-screen page opened by a tap: tiles, two across. Urgent ones slide sideways, the rest scroll down.
@@ -403,11 +407,27 @@ const V=${JSON.stringify(view).replace(/</g, '\\u003c')};
 </script></body></html>`;
 }
 
+const pause = ms => new Promise(ok => { const t = new Timer(); t.timeInterval = ms; t.schedule(() => ok(t)); });
+const LOOK = `JSON.stringify({drawn:!!window.drawn, page:document.visibilityState, size:innerWidth + 'x' + innerHeight, parts:document.body ? document.body.children.length : 0})`;
+
+// Opened from the widget, the page can stay black although it has loaded. So it is loaded once
+// more when it is on screen, and again until it reports a drawn frame. Returns true to open it anew.
 async function showAll(repos, usage, notes) {
-  const view = new WebView();
-  await view.loadHTML(pageHtml(repos, usage, notes));
-  let open = true, failed = 0;
+  const view = new WebView(), html = pageHtml(repos, usage, notes);
+  await view.loadHTML(html);
+  let open = true, failed = 0, seen = '', drawn = false;
   const closed = view.present(true).then(() => { open = false; });
+  const within = (work, ms) => Promise.race([closed, work.catch(e => `エラー: ${e?.message || e}`), pause(ms).then(() => '応答なし')]);
+  for (let i = 1; i <= 5 && open && !drawn; i++) {
+    await Promise.race([closed, pause(400)]);
+    if (!open) break;
+    const load = await within(view.loadHTML(html), 3000);
+    if (open) await Promise.race([closed, pause(400 * i)]);
+    const look = open ? await within(view.evaluateJavaScript(LOOK), 2000) : null;
+    if (!open) break;
+    seen = `${i}回目 ${typeof load === 'string' ? `読み込み${load} ` : ''}${look}`;
+    try { drawn = JSON.parse(look).drawn === true; } catch {}
+  }
   while (open && failed < 5) {
     const text = await Promise.race([closed, view.evaluateJavaScript('window.wait(completion)', true).catch(() => null)]);
     if (!open) break;
@@ -419,6 +439,10 @@ async function showAll(repos, usage, notes) {
   // The last wait() is still unanswered. Left like that, Scriptable may take this run as
   // unfinished and ignore the next tap on the widget. Not awaited: the page is gone.
   view.evaluateJavaScript('window.release(); null').catch(() => {});
+  if (drawn || !seen) return false;
+  const a = new Alert();
+  a.title = '一覧を描けませんでした'; a.message = seen; a.addAction('もう一度開く'); a.addCancelAction('閉じる');
+  return await a.presentAlert() === 0;
 }
 
 if (!config.runsInWidget && !Keychain.contains(REPO_KEY)) await askKey();
@@ -434,7 +458,7 @@ if (!config.runsInWidget) {
   // Started from the widget there is no console, so a failure has to say so itself.
   try {
     if (repos.error === 'キー不一致') { Keychain.remove(REPO_KEY); await askKey(); }
-    if (repos.data) await showAll(repos, usage, notes); else await widget.presentLarge();
+    if (repos.data) while (await showAll(repos, usage, notes)); else await widget.presentLarge();
   } catch (e) {
     const a = new Alert();
     a.title = '画面を開けませんでした'; a.message = String(e?.message || e); a.addAction('閉じる');
