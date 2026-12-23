@@ -32,20 +32,21 @@ test('quota and repositories appear together', async () => {
   const {out, sent} = await run({replies:{repos:[200, repos(9)], usage:[200, usage]}});
   assert.ok(out.includes('残30%'));                       // tightest window, not the first
   assert.equal(out.filter(x => x === '古').length, 1);    // old Codex reading is marked
-  assert.ok(out.includes('● 要対応 9') && out.includes('● repo0') && out.filter(x => x.startsWith('● repo')).length === 8);
+  assert.ok(out.includes('● 要対応 9') && out.includes('repo0') && out.filter(x => /^repo\d/.test(x)).length === 8);
   for (const r of sent) assert.equal(r.headers.Authorization, `Bearer ${r.url.includes('usage') ? 'ai-usage-widget-reader' : 'ai-dashboard-reader'}-value`);
 });
 test('offline shows last copy and says so', async () => {
   const {out} = await run({replies:{}, files:{'ai-dashboard-cache.json':JSON.stringify(repos(1))}});
-  assert.ok(out.includes('● repo0') && out.some(x => x.startsWith('⚠ 通信エラー')));
+  assert.ok(out.includes('repo0') && out.some(x => x.startsWith('⚠ 通信エラー')));
 });
 test('one feed failing does not hide the other', async () => {
   const {out} = await run({replies:{repos:[200, repos(1)], usage:[401, {}]}});
-  assert.ok(out.includes('● repo0') && out.includes('AI残量: キー不一致'));
+  assert.ok(out.includes('repo0') && out.includes('AI残量: キー不一致'));
 });
 test('keeps the order it is sent, including repositories with nothing to do', async () => {
   const {out} = await run({replies:{repos:[200, {...repos(0), repos:[repo(5, 'none'), repo(2), repo(1, 'mid')]}], usage:[200, usage]}});
-  assert.deepEqual(out.filter(x => /repo\d/.test(x)), ['repo5', '● repo2', '▲ repo1']);
+  assert.deepEqual(out.filter(x => /repo\d/.test(x)), ['repo5', 'repo2', 'repo1']);
+  assert.deepEqual(out.filter(x => /^[●▲]$/.test(x)), ['●', '●', '▲']);
   assert.ok(out.includes('問題なし'));
 });
 test('never blank with no data', async () => {
@@ -55,19 +56,20 @@ test('never blank with no data', async () => {
 test('tapping lists every repository', async () => {
   const {rows} = await run({replies:{repos:[200, repos(9)], usage:[200, usage]}, inWidget:false});
   assert.equal(rows.length, 9);
+  assert.equal(rows[0][0][0], '🔴 repo0');
 });
 
 const feeds = {repos:[200, repos(1)], usage:[200, usage]};
 test('loader runs the body from GitHub, keeps a copy, and sends no key there', async () => {
   const {out, files, sent} = await run({code:loader, replies:{...feeds, raw:[200, src]}});
-  assert.ok(out.includes('● repo0') && files[SAVED] === src);
+  assert.ok(out.includes('repo0') && files[SAVED] === src);
   assert.ok(sent[0].url.startsWith('https://raw.githubusercontent.com/ko6us/ai-usage-widget/main/scriptable/AI%20Dashboard.js?'));
   assert.equal(sent[0].headers.Authorization, undefined);
 });
 test('loader falls back to the saved copy when GitHub is down or answers rubbish', async () => {
   for (const raw of [undefined, [404, '404: Not Found'], [200, '<html>']]) {
     const {out, files} = await run({code:loader, replies:{...feeds, raw}, files:{[SAVED]:src}});
-    assert.ok(out.includes('● repo0') && files[SAVED] === src);
+    assert.ok(out.includes('repo0') && files[SAVED] === src);
   }
   await assert.rejects(run({code:loader, replies:feeds}));
 });
@@ -80,12 +82,12 @@ test('medium shows four panels with work, short reason, AI and age', async () =>
   data.repos[3].reasons = ['PRが57件開いたまま'];
   const {out} = await run({replies:{repos:[200, data], usage:[200, usage]}, family:'medium'});
   assert.deepEqual(out.filter(x => /^作業\d/.test(x)), ['作業0', '作業1', '作業2', '作業3']);
-  for (const x of ['未push 14件', '未コミット27件', '2か所に変更', 'PR 57件', '▲ repo1', '1分']) assert.ok(out.includes(x), x);
+  for (const x of ['未push 14件', '未コミット27件', '2か所に変更', 'PR 57件', '▲', 'repo1', '1分']) assert.ok(out.includes(x), x);
   assert.ok(!out.includes('二つ目') && !out.some(x => x.includes('要対応')));
 });
 test('medium still warns about old data; an odd count is fine', async () => {
   const {out} = await run({replies:{}, files:{'ai-dashboard-cache.json':JSON.stringify(repos(3))}, family:'medium'});
-  assert.ok(out.some(x => x.startsWith('⚠ 通信エラー')) && out.includes('● repo2'));
+  assert.ok(out.some(x => x.startsWith('⚠ 通信エラー')) && out.includes('repo2'));
 });
 test('older work is dated, missing work leaves no empty line', async () => {
   const data = repos(2), at = new Date(2026, 10, 5, 12).getTime() / 1000;

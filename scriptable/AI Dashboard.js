@@ -78,7 +78,10 @@ function quotaRow(w, usage) {
 }
 
 // Shape as well as colour tells the levels apart; the header doubles as the legend.
-const MARK = {high:'● ', mid:'▲ ', none:''};
+const MARK = {high:'● ', mid:'▲ ', none:'● '};
+// The tap-through list cannot colour a mark on its own, so it uses coloured symbols.
+const LIST_MARK = {high:'🔴 ', mid:'🟡 ', none:'🟢 '};
+const GOOD = new Color('#4cc764');
 
 // What was done last. Dated when newer activity has no commit yet.
 function work(r) {
@@ -129,7 +132,10 @@ function panel(row, r, compact, wave) {
   if (!r) { box.addStack().addSpacer(); return; }  // keeps an odd last panel at half width
   box.backgroundColor = PANEL;
   const top = box.addStack();
-  label(top, MARK[r.level] + r.name, size + 2, r.level === 'none' ? INK : LEVEL[r.level], true).minimumScaleFactor = 0.75;
+  const fine = r.level === 'none';
+  label(top, MARK[r.level].trim(), size + 2, fine ? GOOD : LEVEL[r.level], true);
+  top.addSpacer(3);
+  label(top, r.name, size + 2, fine ? INK : LEVEL[r.level], true).minimumScaleFactor = 0.75;
   top.addSpacer();
   label(box, work(r) || '作業の記録なし', size, INK);
   if (wave && r.activity?.length) pulse(box, r.activity, compact ? 10 : 14);
@@ -186,7 +192,7 @@ async function showAll(repos) {
     row.height = 34 + 18 * (Math.max(1, r.reasons.length) + (work(r) ? 1 : 0));
     row.dismissOnSelect = false;
     const facts = [r.dirty ? `未コミット${r.dirty}` : '', r.unpushed ? `未push${r.unpushed}` : '', r.prs ? `PR${r.prs}` : ''].filter(Boolean).join(' · ');
-    const left = row.addText(MARK[r.level] + r.name, [work(r), ...(r.reasons.length ? r.reasons : [facts || '問題なし'])].filter(Boolean).join('\n'));
+    const left = row.addText(LIST_MARK[r.level] + r.name, [work(r), ...(r.reasons.length ? r.reasons : [facts || '問題なし'])].filter(Boolean).join('\n'));
     left.widthWeight = 70; left.subtitleFont = Font.systemFont(12);
     const right = row.addText(r.ai ? AI[r.ai][0] : '—', ago(r.lastActivity));
     right.widthWeight = 30; right.rightAligned(); right.subtitleFont = Font.systemFont(12);
