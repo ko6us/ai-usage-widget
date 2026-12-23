@@ -4,28 +4,29 @@ import {readFileSync} from 'node:fs';
 const src = readFileSync(new URL('../scriptable/AI Dashboard.js', import.meta.url), 'utf8');
 const AsyncFunction = (async () => {}).constructor;
 const NOW = Math.floor(Date.now() / 1000);
-const repo = (i, level = 'high') => ({name:'repo' + i, owner:'me', level, reasons:level === 'none' ? [] : ['理由' + i], lastActivity:NOW - 60, ai:'codex', dirty:1, unpushed:0, prs:0, issues:0, summary:'作業' + i, summaryAt:NOW - 60});
+const repo = (i, level = 'high') => ({name:'repo' + i, owner:'me', level, reasons:level === 'none' ? [] : ['理由' + i], lastActivity:NOW - 60, ai:'codex', dirty:1, unpushed:0, prs:0, issues:0, summary:'作業' + i, summaryAt:NOW - 60, activity:[0, 1, 16, 99]});
 const repos = (n, extra = {}) => ({schemaVersion:1, generatedAt:NOW, staleSources:[], repos:Array.from({length:n}, (_, i) => repo(i)), ...extra});
 const usage = {schemaVersion:1, services:{claude:{status:'ok', fetchedAt:NOW, windows:[{id:'a', label:'5h', usedPercent:20}, {id:'b', label:'w', usedPercent:70}]}, codex:{status:'ok', fetchedAt:NOW - 9999, windows:[{id:'a', label:'5h', usedPercent:0}]}}};
 
 const loader = readFileSync(new URL('../scriptable/AI Dashboard Loader.js', import.meta.url), 'utf8');
 const SAVED = 'ai-usage-loader-AI-Dashboard-js';
 
-async function run({replies, code = src, keys = ['ai-dashboard-reader', 'ai-usage-widget-reader'], files = {}, inWidget = true, family = 'large'}) {
-  const out = [], rows = [], sent = [];
-  const node = () => ({addText:t => { out.push(t); return {}; }, addStack:node, addSpacer(){}, layoutVertically(){}, centerAlignContent(){}, setPadding(){}, presentLarge:async () => {}});
+async function run({replies, code = src, keys = ['ai-dashboard-reader', 'ai-usage-widget-reader'], files = {}, inWidget = true, family = 'large', height = 844}) {
+  const out = [], rows = [], sent = [], waves = [];
+  const node = () => ({addText:t => { out.push(t); return {}; }, addStack:node, addSpacer(){}, addImage:i => { waves.push(i); return {}; }, layoutVertically(){}, centerAlignContent(){}, setPadding(){}, presentLarge:async () => {}});
   class UITable { addRow(r) { rows.push(r.cells); } async present() {} }
   class UITableRow { constructor() { this.cells = []; } addText(a, b) { this.cells.push([a, b]); return {rightAligned(){}}; } }
   class Request { constructor(u) { this.url = u; } async loadString() { sent.push(this); if (this.url.startsWith('https://raw.githubusercontent.com/')) { if (!replies.raw) throw Error('net'); this.response = {statusCode:replies.raw[0]}; return replies.raw[1]; } const r = replies[this.url.includes('usage') ? 'usage' : 'repos']; if (!r) throw Error('net'); this.response = {statusCode:r[0]}; return JSON.stringify(r[1]); } }
   const g = {
     ListWidget:function () { return node(); }, UITable, UITableRow, Request, Color:class {}, Alert:class {},
-    Font:{boldSystemFont(){}, systemFont(){}}, URLScheme:{forRunningScript:() => 'x'}, Script:{setWidget(){}, complete(){}},
+    Font:{boldSystemFont(){}, systemFont(){}}, Device:{screenSize:() => ({height})}, Size:class {}, Point:class { constructor(x, y) { this.x = x; this.y = y; } }, Path:class { p = []; move(a) { this.p.push(a); } addLine(a) { this.p.push(a); } },
+    DrawContext:class { addPath(p) { this.path = p; } setStrokeColor(){} setLineWidth(){} strokePath(){} getImage() { return this.path.p; } }, URLScheme:{forRunningScript:() => 'x'}, Script:{setWidget(){}, complete(){}},
     Keychain:{contains:k => keys.includes(k), get:k => k + '-value', set(){}, remove(){}}, config:{runsInWidget:inWidget, widgetFamily:family},
     FileManager:{local:() => ({documentsDirectory:() => '', joinPath:(a, b) => b, fileExists:p => p in files, readString:p => files[p], writeString:(p, v) => { files[p] = v; }})},
   };
   Object.assign(globalThis, g); // the loader runs the body in global scope, as Scriptable does
   await new AsyncFunction(code)();
-  return {out, rows, sent, files};
+  return {out, rows, sent, files, waves};
 }
 test('quota and repositories appear together', async () => {
   const {out, sent} = await run({replies:{repos:[200, repos(9)], usage:[200, usage]}});
@@ -87,4 +88,21 @@ test('older work is dated, missing work leaves no empty line', async () => {
   delete data.repos[1].summary; delete data.repos[1].summaryAt;
   const {out} = await run({replies:{repos:[200, data], usage:[200, usage]}, family:'medium'});
   assert.ok(out.includes('11/5 作業0') && !out.some(x => x === '' || /undefined|NaN/.test(x)));
+});
+test('waveform: flat when idle, higher when busier, capped, on one shared scale', async () => {
+  const data = repos(3);
+  data.repos[1].activity = [0, 0, 0, 0];
+  delete data.repos[2].activity;
+  const {out, waves} = await run({replies:{repos:[200, data], usage:[200, usage]}, family:'medium'});
+  assert.equal(waves.length, 2);
+  const top = (a, b) => Math.min(...waves[0].filter(p => p.x > a * 22 && p.x < b * 22).map(p => p.y));
+  assert.ok(top(1, 2) > top(2, 3) && top(2, 3) === top(3, 4) && top(3, 4) >= 0);
+  assert.equal(new Set(waves[1].map(p => p.y)).size, 1);
+  assert.ok(out.includes('116回') && out.includes('動きなし'));
+});
+test('waveform gives way on small screens and to the old-data warning', async () => {
+  const feed = {repos:[200, repos(4)], usage:[200, usage]};
+  assert.equal((await run({replies:feed, family:'medium', height:667})).waves.length, 0);
+  assert.equal((await run({replies:{...feed, repos:[500, {}]}, files:{'ai-dashboard-cache.json':JSON.stringify(repos(4))}, family:'medium'})).waves.length, 0);
+  assert.equal((await run({replies:feed, height:667})).waves.length, 4);
 });

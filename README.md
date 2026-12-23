@@ -161,7 +161,7 @@ Antigravityのデータが届くと、ウィジェットは自動で3列（Codex
 
 ### AI Dashboard（任意）
 
-`scriptable/AI Dashboard.js`は、上段にAIの残量、下段に対応が必要なレポを並べるウィジェットです。1レポ1パネルで、中サイズは4件、大サイズは8件を、最新の作業内容と理由つきで表示します。
+`scriptable/AI Dashboard.js`は、上段にAIの残量、下段に対応が必要なレポを並べるウィジェットです。1レポ1パネルで、中サイズは4件、大サイズは8件を、最新の作業内容・直近14日の活動の波形・理由つきで表示します。
 レポの状態は別のWorkerから取得し、専用の読み取りキーを使います。残量は`AI Usage`で保存済みのキーで読み取ります。
 
 1. Scriptableに`AI Dashboard`を作り、`scriptable/AI Dashboard Loader.js`の内容を貼り付けます。

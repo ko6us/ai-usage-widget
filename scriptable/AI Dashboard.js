@@ -6,7 +6,7 @@ const REPO_URL = 'https://ai-dashboard.mq-gauss.workers.dev/v1/repos';
 const USAGE_URL = 'https://ai-usage-widget.mq-gauss.workers.dev/v1/usage';
 const AI = {claude:['Claude', '#db9878'], codex:['Codex', '#78c6e0'], antigravity:['Antigravity', '#9fd38a'],
   copilot:['Copilot', '#a99cf0'], jules:['Jules', '#e58ab4']};
-const BG = new Color('#141c1b'), INK = new Color('#f1f5f3'), SUB = new Color('#a6b2ad'), PANEL = new Color('#22302d');
+const BG = new Color('#141c1b'), INK = new Color('#f1f5f3'), SUB = new Color('#a6b2ad'), PANEL = new Color('#22302d'), PULSE = new Color('#8fd3c4'), FLAT = new Color('#4a5a55');
 const LEVEL = {high:new Color('#ff7b72'), mid:new Color('#e8bd76'), none:SUB};
 const fm = FileManager.local();
 const now = Date.now() / 1000;
@@ -94,12 +94,37 @@ function brief(reason) {
     .replace(/^PRが(\d+件).*/, 'PR $1').replace(/^GitHubに保存先.*/, '保存先なし').replace(/^状態を読み取れない.*/, '読み取り不可');
 }
 
+// Daily activity, oldest to today: one spike per active day, flat when idle. The height
+// scale is the same for every repository and matches the PC page.
+function pulse(box, days, height) {
+  const total = days.reduce((a, b) => a + b, 0), W = 88, step = W / days.length, base = height - 1.5;
+  const ctx = new DrawContext(), path = new Path();
+  ctx.size = new Size(W, height); ctx.opaque = false; ctx.respectScreenScale = true;
+  path.move(new Point(0, base));
+  days.forEach((n, i) => {
+    const x = i * step;
+    if (n) {
+      path.addLine(new Point(x + step * 0.1, base));
+      path.addLine(new Point(x + step / 2, base - (height - 3) * Math.min(1, Math.sqrt(n / 9))));
+      path.addLine(new Point(x + step * 0.9, base));
+    }
+    path.addLine(new Point(x + step, base));
+  });
+  ctx.addPath(path); ctx.setStrokeColor(total ? PULSE : FLAT); ctx.setLineWidth(1.2); ctx.strokePath();
+  const row = box.addStack();
+  row.centerAlignContent();
+  const image = row.addImage(ctx.getImage());
+  image.imageSize = new Size(W, height);
+  row.addSpacer();
+  label(row, total ? `${total}回` : '動きなし', 8, SUB);
+}
+
 // One repository: name / latest work / reason, AI and age.
-function panel(row, r, compact) {
+function panel(row, r, compact, wave) {
   const size = 10;
   const box = row.addStack();
   box.layoutVertically();
-  if (compact) box.setPadding(6, 8, 6, 8); else box.setPadding(8, 9, 8, 9);
+  if (compact) box.setPadding(wave ? 4 : 6, 8, wave ? 4 : 6, 8); else box.setPadding(6, 9, 6, 9);
   box.cornerRadius = 8;
   if (!r) { box.addStack().addSpacer(); return; }  // keeps an odd last panel at half width
   box.backgroundColor = PANEL;
@@ -107,6 +132,7 @@ function panel(row, r, compact) {
   label(top, MARK[r.level] + r.name, size + 2, LEVEL[r.level], true).minimumScaleFactor = 0.75;
   top.addSpacer();
   label(box, work(r) || '作業の記録なし', size, INK);
+  if (wave && r.activity?.length) pulse(box, r.activity, compact ? 10 : 14);
   const foot = box.addStack();
   label(foot, brief(r.reasons[0]), size, LEVEL[r.level]).minimumScaleFactor = 0.8;
   foot.addSpacer();
@@ -138,12 +164,14 @@ function buildWidget(repos, usage) {
     label(head, state, compact ? 9 : 10, old ? LEVEL.mid : SUB);
   }
   const shown = need.slice(0, compact ? 4 : 8), gap = compact ? 5 : 6;
+  // Shorter medium widgets, and the old-data warning, leave no room for the waveform.
+  const wave = !compact || (!old && Device.screenSize().height >= 750);
   for (let i = 0; i < shown.length; i += 2) {
     w.addSpacer(gap);
     const row = w.addStack();
-    panel(row, shown[i], compact);
+    panel(row, shown[i], compact, wave);
     row.addSpacer(gap);
-    panel(row, shown[i + 1], compact);
+    panel(row, shown[i + 1], compact, wave);
   }
   if (repos.data && !need.length) { w.addSpacer(gap); label(w, '対応が必要なレポはありません', 12, INK); }
   w.addSpacer();
