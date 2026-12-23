@@ -37,19 +37,28 @@ test('quota on top, then urgent repositories, then the busiest of the rest', asy
   assert.deepEqual(shown(out), ['repo0', 'repo1', 'repo2', 'repo100', 'repo101', 'repo102', 'repo103']);
   for (const r of sent) assert.equal(r.headers.Authorization, `Bearer ${r.url.includes('usage') ? 'ai-usage-widget-reader' : 'ai-dashboard-reader'}-value`);
 });
-test('urgent cards take turns until every one was shown, with no empty slot', async () => {
-  const real = Date.now, seen = new Set();
+test('urgent cards take turns whatever interval iOS picks, with no empty slot', async () => {
+  const real = Date.now;
   try {
-    for (let i = 0; i < 4; i++) {
-      Date.now = () => real() + i * 900000;
-      const {out} = await run({replies:{repos:[200, mixed(7, 5)], usage:[200, usage]}, family:'medium'});
-      assert.equal(shown(out).length, 4);
-      assert.deepEqual(shown(out).slice(2), ['repo100', 'repo101']);
-      assert.ok(out.some(x => /^● 要対応 7（[1-4]\/4）$/.test(x)));
-      shown(out).slice(0, 2).forEach(x => seen.add(x));
+    for (const minutes of [5, 15, 30, 60, 240]) {
+      const seen = new Set(), files = {};
+      for (let i = 0; i < 4; i++) for (const again of [0, 2000]) {   // iOS may draw twice
+        Date.now = () => real() + i * minutes * 60000 + again;
+        const {out} = await run({replies:{repos:[200, mixed(7, 5)], usage:[200, usage]}, family:'medium', files});
+        assert.equal(shown(out).length, 4);
+        assert.deepEqual(shown(out).slice(2), ['repo100', 'repo101']);
+        assert.ok(out.some(x => x === `● 要対応 7（${i + 1}/4）`), `${minutes} min, draw ${i}`);
+        shown(out).slice(0, 2).forEach(x => seen.add(x));
+      }
+      assert.equal(seen.size, 7);
     }
   } finally { Date.now = real; }
-  assert.equal(seen.size, 7);
+});
+test('a damaged turn file does not break the widget', async () => {
+  for (const bad of ['{', 'null', '{"medium":{"page":"x"}}']) {
+    const {out} = await run({replies:{repos:[200, mixed(7, 5)], usage:[200, usage]}, family:'medium', files:{'ai-dashboard-turns.json':bad}});
+    assert.equal(shown(out).length, 4);
+  }
 });
 test('widget parameter pins one section and page', async () => {
   const at = async (param, family = 'medium') => shown((await run({replies:{repos:[200, mixed(6, 6)], usage:[200, usage]}, family, param})).out);

@@ -1,7 +1,7 @@
 // Scriptable: run once in the app to enter the key, then add a medium or large widget.
 // Top: AI quota from the existing ai-usage-widget (its saved key is reused).
 // Below: a section for urgent repositories (iOS widgets cannot be swiped, so its cards
-// take turns at each refresh), then the busiest of the rest.
+// take turns, one step per refresh), then the busiest of the rest.
 // Widget parameter, for swiping through a Smart Stack: 要対応, 要対応2, 活発, 活発2 ... Tapping opens the full list.
 const REPO_KEY = 'ai-dashboard-reader', USAGE_KEY = 'ai-usage-widget-reader';
 const REPO_URL = 'https://ai-dashboard.mq-gauss.workers.dev/v1/repos';
@@ -154,6 +154,20 @@ function turn(items, size, page) {
   return {cards:Array.from({length:size}, (_, i) => items[(n * size + i) % items.length]), note:`（${n + 1}/${pages}）`};
 }
 
+// Moves one page per refresh instead of by the clock: iOS decides when a widget
+// refreshes, and an hourly refresh would land on the same page every time.
+// Two draws within a minute count as one, as iOS may draw a widget twice.
+function nextPage(size) {
+  const path = fm.joinPath(fm.documentsDirectory(), 'ai-dashboard-turns.json');
+  let turns = {};
+  try { turns = JSON.parse(fm.readString(path)) || {}; } catch {}
+  const last = turns[size];
+  if (!Number.isInteger(last?.page)) turns[size] = {page:0, at:now};
+  else if (Math.abs(now - last.at) >= 60) turns[size] = {page:(last.page + 1) % 1000000, at:now};
+  if (config.runsInWidget) try { fm.writeString(path, JSON.stringify(turns)); } catch {}
+  return turns[size].page;
+}
+
 function buildWidget(repos, usage) {
   const compact = config.widgetFamily === 'medium', gap = compact ? 4 : 6;
   const w = new ListWidget();
@@ -172,7 +186,7 @@ function buildWidget(repos, usage) {
     const cards = from.slice(page * all, page * all + all);
     if (only[1] === '要対応') { top = {cards, note:page ? `（${page + 1}枚目）` : ''}; below = []; } else below = cards;
   } else {
-    top = turn(urgent, half, Math.floor(now / 900));
+    top = turn(urgent, half, nextPage(compact ? 'medium' : 'large'));
     below = rest.slice(0, all - Math.ceil(top.cards.length / 2) * 2);
   }
   quotaRow(w, usage);
