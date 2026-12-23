@@ -77,16 +77,27 @@ function quotaRow(w, usage) {
   });
 }
 
-// Medium: one line per repository, sized to fit the shortest medium widget (141 pt).
+// Shape as well as colour tells the levels apart; the header doubles as the legend.
+const MARK = {high:'● ', mid:'▲ ', none:''};
+
+// What was done last. Dated when newer activity has no commit yet.
+function work(r) {
+  if (!r.summary) return '';
+  const d = new Date(r.summaryAt * 1000);
+  return (r.lastActivity - r.summaryAt > 86400 ? `${d.getMonth() + 1}/${d.getDate()} ` : '') + r.summary;
+}
+
+// Medium: name and main reason, then the latest work on one line.
 function compactRow(w, r) {
   const row = w.addStack();
   row.centerAlignContent();
   const name = r.name.length > 20 ? r.name.slice(0, 19) + '…' : r.name;
-  label(row, (r.level === 'high' ? '! ' : '• ') + name, 12, LEVEL[r.level], true);
+  label(row, MARK[r.level] + name, 12, LEVEL[r.level], true);
   row.addSpacer(6);
   label(row, r.reasons[0].replace(/（.*?）/g, ''), 10, INK);
   row.addSpacer();
   label(row, ago(r.lastActivity), 10, SUB);
+  if (work(r)) label(w, work(r), 10, SUB);
   w.addSpacer(3);
 }
 
@@ -101,21 +112,23 @@ function buildWidget(repos, usage) {
   w.addSpacer(compact ? 5 : 8);
   const list = repos.data?.repos || [], need = list.filter(r => r.level !== 'none');
   const head = w.addStack();
-  label(head, `要対応 ${list.filter(r => r.level === 'high').length}`, 13, LEVEL.high, true);
+  label(head, `${MARK.high}要対応 ${list.filter(r => r.level === 'high').length}`, 13, LEVEL.high, true);
   head.addSpacer(8);
-  label(head, `注意 ${list.filter(r => r.level === 'mid').length}`, 13, LEVEL.mid, true);
+  label(head, `${MARK.mid}注意 ${list.filter(r => r.level === 'mid').length}`, 13, LEVEL.mid, true);
   head.addSpacer();
   const at = repos.data?.generatedAt, old = repos.error || !at || now - at > 3600 || repos.data.staleSources.length;
   label(head, `${old ? '⚠ ' : ''}${repos.error ? repos.error + ' ' : ''}${ago(at)}`, 10, old ? LEVEL.mid : SUB);
   w.addSpacer(compact ? 4 : 6);
-  const max = compact ? 4 : 7;
+  // Two lines each: 3 fit a medium widget (2 on the smallest iPhones), 6 a large one.
+  const max = compact ? (Device.screenSize().height < 700 ? 2 : 3) : 6;
   for (const r of need.slice(0, max)) {
     if (compact) { compactRow(w, r); continue; }
     const top = w.addStack();
-    label(top, (r.level === 'high' ? '! ' : '• ') + r.name, 12, LEVEL[r.level], true);
+    label(top, MARK[r.level] + r.name, 12, LEVEL[r.level], true);
     top.addSpacer();
     label(top, `${r.ai ? AI[r.ai][0] + ' ' : ''}${ago(r.lastActivity)}`, 10, SUB);
     label(w, r.reasons[0], 10, INK);
+    if (work(r)) label(w, work(r), 10, SUB);
     w.addSpacer(4);
   }
   if (repos.data && !need.length) label(w, '対応が必要なレポはありません', 12, INK);
@@ -129,10 +142,10 @@ async function showAll(repos) {
   table.showSeparators = true;
   for (const r of repos.data.repos) {
     const row = new UITableRow();
-    row.height = r.reasons.length ? 48 + 18 * r.reasons.length : 48;
+    row.height = 34 + 18 * (Math.max(1, r.reasons.length) + (work(r) ? 1 : 0));
     row.dismissOnSelect = false;
     const facts = [r.dirty ? `未コミット${r.dirty}` : '', r.unpushed ? `未push${r.unpushed}` : '', r.prs ? `PR${r.prs}` : ''].filter(Boolean).join(' · ');
-    const left = row.addText((r.level === 'high' ? '! ' : r.level === 'mid' ? '• ' : '') + r.name, r.reasons.join('\n') || facts || '問題なし');
+    const left = row.addText(MARK[r.level] + r.name, [work(r), ...(r.reasons.length ? r.reasons : [facts || '問題なし'])].filter(Boolean).join('\n'));
     left.widthWeight = 70; left.subtitleFont = Font.systemFont(12);
     const right = row.addText(r.ai ? AI[r.ai][0] : '—', ago(r.lastActivity));
     right.widthWeight = 30; right.rightAligned(); right.subtitleFont = Font.systemFont(12);
