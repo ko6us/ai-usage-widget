@@ -1,4 +1,4 @@
-// Scriptable: run once in the app to enter the key, then add a LARGE widget.
+// Scriptable: run once in the app to enter the key, then add a medium or large widget.
 // Top: AI quota from the existing ai-usage-widget (its saved key is reused).
 // Below: repositories that need attention. Tapping opens the full list.
 const REPO_KEY = 'ai-dashboard-reader', USAGE_KEY = 'ai-usage-widget-reader';
@@ -77,14 +77,28 @@ function quotaRow(w, usage) {
   });
 }
 
+// Medium: one line per repository, sized to fit the shortest medium widget (141 pt).
+function compactRow(w, r) {
+  const row = w.addStack();
+  row.centerAlignContent();
+  const name = r.name.length > 20 ? r.name.slice(0, 19) + '…' : r.name;
+  label(row, (r.level === 'high' ? '! ' : '• ') + name, 12, LEVEL[r.level], true);
+  row.addSpacer(6);
+  label(row, r.reasons[0].replace(/（.*?）/g, ''), 10, INK);
+  row.addSpacer();
+  label(row, ago(r.lastActivity), 10, SUB);
+  w.addSpacer(3);
+}
+
 function buildWidget(repos, usage) {
+  const compact = config.widgetFamily === 'medium';
   const w = new ListWidget();
   w.backgroundColor = BG;
-  w.setPadding(14, 14, 12, 14);
+  if (compact) w.setPadding(10, 14, 8, 14); else w.setPadding(14, 14, 12, 14);
   w.url = URLScheme.forRunningScript();
   w.refreshAfterDate = new Date(Date.now() + 15 * 60000);
   quotaRow(w, usage);
-  w.addSpacer(8);
+  w.addSpacer(compact ? 5 : 8);
   const list = repos.data?.repos || [], need = list.filter(r => r.level !== 'none');
   const head = w.addStack();
   label(head, `要対応 ${list.filter(r => r.level === 'high').length}`, 13, LEVEL.high, true);
@@ -93,9 +107,10 @@ function buildWidget(repos, usage) {
   head.addSpacer();
   const at = repos.data?.generatedAt, old = repos.error || !at || now - at > 3600 || repos.data.staleSources.length;
   label(head, `${old ? '⚠ ' : ''}${repos.error ? repos.error + ' ' : ''}${ago(at)}`, 10, old ? LEVEL.mid : SUB);
-  w.addSpacer(6);
-  const max = config.widgetFamily === 'medium' ? 2 : 7;
+  w.addSpacer(compact ? 4 : 6);
+  const max = compact ? 4 : 7;
   for (const r of need.slice(0, max)) {
+    if (compact) { compactRow(w, r); continue; }
     const top = w.addStack();
     label(top, (r.level === 'high' ? '! ' : '• ') + r.name, 12, LEVEL[r.level], true);
     top.addSpacer();
@@ -104,7 +119,7 @@ function buildWidget(repos, usage) {
     w.addSpacer(4);
   }
   if (repos.data && !need.length) label(w, '対応が必要なレポはありません', 12, INK);
-  if (need.length > max) label(w, `ほか${need.length - max}件 — タップで全部見る`, 10, SUB);
+  if (need.length > max && !compact) label(w, `ほか${need.length - max}件 — タップで全部見る`, 10, SUB);
   w.addSpacer();
   return w;
 }

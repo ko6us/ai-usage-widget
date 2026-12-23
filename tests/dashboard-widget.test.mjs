@@ -11,7 +11,7 @@ const usage = {schemaVersion:1, services:{claude:{status:'ok', fetchedAt:NOW, wi
 const loader = readFileSync(new URL('../scriptable/AI Dashboard Loader.js', import.meta.url), 'utf8');
 const SAVED = 'ai-usage-loader-AI-Dashboard-js';
 
-async function run({replies, code = src, keys = ['ai-dashboard-reader', 'ai-usage-widget-reader'], files = {}, inWidget = true}) {
+async function run({replies, code = src, keys = ['ai-dashboard-reader', 'ai-usage-widget-reader'], files = {}, inWidget = true, family = 'large'}) {
   const out = [], rows = [], sent = [];
   const node = () => ({addText:t => { out.push(t); return {}; }, addStack:node, addSpacer(){}, centerAlignContent(){}, setPadding(){}, presentLarge:async () => {}});
   class UITable { addRow(r) { rows.push(r.cells); } async present() {} }
@@ -20,7 +20,7 @@ async function run({replies, code = src, keys = ['ai-dashboard-reader', 'ai-usag
   const g = {
     ListWidget:function () { return node(); }, UITable, UITableRow, Request, Color:class {}, Alert:class {},
     Font:{boldSystemFont(){}, systemFont(){}}, URLScheme:{forRunningScript:() => 'x'}, Script:{setWidget(){}, complete(){}},
-    Keychain:{contains:k => keys.includes(k), get:k => k + '-value', set(){}, remove(){}}, config:{runsInWidget:inWidget, widgetFamily:'large'},
+    Keychain:{contains:k => keys.includes(k), get:k => k + '-value', set(){}, remove(){}}, config:{runsInWidget:inWidget, widgetFamily:family},
     FileManager:{local:() => ({documentsDirectory:() => '', joinPath:(a, b) => b, fileExists:p => p in files, readString:p => files[p], writeString:(p, v) => { files[p] = v; }})},
   };
   Object.assign(globalThis, g); // the loader runs the body in global scope, as Scriptable does
@@ -64,4 +64,13 @@ test('loader falls back to the saved copy when GitHub is down or answers rubbish
     assert.ok(out.includes('! repo0') && files[SAVED] === src);
   }
   await assert.rejects(run({code:loader, replies:feeds}));
+});
+test('medium shows four one-line repositories without the date note', async () => {
+  const data = repos(9);
+  data.repos[0].reasons = ['mainに未push 14件（最古 11/13）', '二つ目'];
+  data.repos[1].name = 'a-very-long-repository-name';
+  const {out} = await run({replies:{repos:[200, data], usage:[200, usage]}, family:'medium'});
+  assert.equal(out.filter(x => x.startsWith('! ')).length, 4);
+  assert.ok(out.includes('mainに未push 14件') && !out.includes('二つ目'));
+  assert.ok(out.includes('! a-very-long-reposit…') && out.includes('要対応 9') && !out.some(x => x.startsWith('ほか')));
 });

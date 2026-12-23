@@ -161,12 +161,12 @@ Antigravityのデータが届くと、ウィジェットは自動で3列（Codex
 
 ### AI Dashboard（任意）
 
-`scriptable/AI Dashboard.js`は、上段にAIの残量、下段に対応が必要なレポを並べる大サイズ用ウィジェットです。
+`scriptable/AI Dashboard.js`は、上段にAIの残量、下段に対応が必要なレポを並べるウィジェットです。中サイズは4件、大サイズは理由つきで7件を表示します。
 レポの状態は別のWorkerから取得し、専用の読み取りキーを使います。残量は`AI Usage`で保存済みのキーで読み取ります。
 
 1. Scriptableに`AI Dashboard`を作り、`scriptable/AI Dashboard Loader.js`の内容を貼り付けます。
 2. アプリ内で一度実行し、AI Dashboard用の読み取りキーを入力します。
-3. ホーム画面にScriptableの大サイズを追加し、`AI Dashboard`を選択します。
+3. ホーム画面にScriptableの中サイズか大サイズを追加し、`AI Dashboard`を選択します。
 
 本体は実行のたびに`main`から読み込むため、以後の貼り替えは不要です。
 
